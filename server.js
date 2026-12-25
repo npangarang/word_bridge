@@ -254,9 +254,10 @@ function createGameServer(options = {}) {
     return room.players.find(p => p.id === playerId);
   }
 
-  // Effective round duration for a room: max preference, comfort wins. This is
-  // only read when a round starts; the active round's deadline is immutable.
+  // Explicit room settings override legacy comfort preferences. Read only
+  // when a round starts; the active round's deadline is immutable.
   function getRoomRoundTime(room) {
+    if (room && room.roundTime != null) return room.roundTime;
     if (!room || room.players.length === 0) return rules.roundTime;
     let duration = rules.roundTime;
     for (const p of room.players) {
@@ -283,6 +284,7 @@ function createGameServer(options = {}) {
       hostId: null,
       maxPlayers: null,
       categories: null,
+      roundTime: null,
       players: [],
       matchId: null,
       roundStart: null,
@@ -312,6 +314,7 @@ function createGameServer(options = {}) {
       hostId: room.hostId,
       maxPlayers: room.maxPlayers,
       categories: { ...room.categories },
+      roundTime: room.roundTime ?? rules.roundTime,
       players: projectRoomPlayers(room),
       matchId: room.matchId || null,
       roundStart: room.lastRoundStart ? { ...room.lastRoundStart } : null,
@@ -683,6 +686,7 @@ function createGameServer(options = {}) {
       players: projectRoomPlayers(room),
       hostId: room.hostId,
       categories: { ...room.categories },
+      roundTime: room.roundTime ?? rules.roundTime,
       maxPlayers: room.maxPlayers
     });
     broadcastOnlinePlayers();
@@ -1308,6 +1312,7 @@ function createGameServer(options = {}) {
         roundDeadline: null,
         maxPlayers: rules.maxPlayers,
         categories: { ...DEFAULT_CATEGORIES },
+        roundTime: null,
         categoryPairs: null,
         matchId: null,
         lastRoundStart: null,
@@ -1326,6 +1331,7 @@ function createGameServer(options = {}) {
         hostId: room.hostId,
         maxPlayers: room.maxPlayers,
         categories: { ...room.categories },
+        roundTime: room.roundTime ?? rules.roundTime,
         matchId: room.matchId
       });
       broadcastOnlinePlayers();
@@ -1377,6 +1383,7 @@ function createGameServer(options = {}) {
         hostId: room.hostId,
         maxPlayers: room.maxPlayers,
         categories: { ...room.categories },
+        roundTime: room.roundTime ?? rules.roundTime,
         matchId: room.matchId
       });
 
@@ -1419,6 +1426,23 @@ function createGameServer(options = {}) {
       io.to(room.code).emit('categoriesUpdated', { categories: { ...room.categories } });
     });
 
+    socket.on('updateRoundTime', (payload) => {
+      const session = activeOrNull();
+      if (!session || !session.roomCode) return;
+      const room = rooms.get(session.roomCode);
+      if (!room || room.state !== 'lobby') return;
+      if (room.hostId !== session.playerId) {
+        socket.emit('error', { message: 'Only the host can change round time' });
+        return;
+      }
+      if (!payload || typeof payload !== 'object' || ![10, 20, 30, 60].includes(payload.roundTime)) {
+        socket.emit('error', { message: 'Invalid round time' });
+        return;
+      }
+      room.roundTime = payload.roundTime;
+      io.to(room.code).emit('roundTimeUpdated', { roundTime: room.roundTime });
+    });
+
     socket.on('setComfortMode', (data) => {
       const session = activeOrNull();
       if (!session) return;
@@ -1442,7 +1466,7 @@ function createGameServer(options = {}) {
       }
     });
 
-    socket.on('startGame', () => {
+    socket.on('startGame', (payload) => {
       const session = activeOrNull();
       if (!session || !session.roomCode) return;
       const room = rooms.get(session.roomCode);
@@ -1476,6 +1500,9 @@ function createGameServer(options = {}) {
       }
       room.categoryPairs = categoryPairs;
 
+      if (payload?.useRoundTime === true && room.roundTime == null) {
+        room.roundTime = rules.roundTime;
+      }
       if (!beginMatch(room)) {
         socket.emit('error', { message: 'Could not start the game' });
         return;
@@ -1720,6 +1747,7 @@ function createGameServer(options = {}) {
         roundDeadline: null,
         maxPlayers: 2,
         categories: { ...(challenge.categories || DEFAULT_CATEGORIES) },
+        roundTime: null,
         categoryPairs: null,
         matchId: null,
         lastRoundStart: null,
@@ -1742,7 +1770,8 @@ function createGameServer(options = {}) {
         players: projectRoomPlayers(room),
         hostId: room.hostId,
         maxPlayers: room.maxPlayers,
-        categories: { ...room.categories }
+        categories: { ...room.categories },
+        roundTime: room.roundTime ?? rules.roundTime
       });
       broadcastOnlinePlayers();
 

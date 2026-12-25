@@ -258,14 +258,19 @@ h2 { font-family: var(--font-body); font-size: calc(15px * var(--text-scale)); f
 }
 
 /* Solo entry — same retro button language, local-only best badge alongside. */
+.solo-launch {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
+  margin-top: 6px;
+}
 .solo-entry {
   display: flex;
   align-items: stretch;
   justify-content: center;
   gap: 10px;
   width: 100%;
-  max-width: 360px;
-  margin-top: 6px;
 }
 .solo-entry .solo-btn {
   flex: 1 1 auto;
@@ -289,14 +294,51 @@ h2 { font-family: var(--font-body); font-size: calc(15px * var(--text-scale)); f
   white-space: nowrap;
 }
 .solo-entry-hint {
-  max-width: 360px;
-  margin-top: -4px;
   color: var(--text-medium);
   font-size: calc(12px * var(--text-scale));
   line-height: 1.4;
   text-align: center;
 }
 .lobby-solo-entry { margin: 4px 0 6px; }
+
+.round-time-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.round-time-field .form-label { margin-bottom: 0; }
+.room-round-time-field {
+  width: 100%;
+  max-width: 460px;
+}
+.room-round-time-hint {
+  display: block;
+  padding-left: 2px;
+  color: var(--text-medium);
+  font-size: calc(12px * var(--text-scale));
+}
+.room-round-time-field:has(.round-time-select:enabled) .room-round-time-hint {
+  display: none;
+}
+.round-time-select {
+  max-width: 100%;
+  min-height: calc(48px * var(--touch-scale));
+  padding: 6px 10px;
+  border: 2px solid var(--text-medium);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+  color: var(--text-strong);
+  font-family: var(--font-body);
+  font-size: calc(16px * var(--text-scale));
+}
+.round-time-select:disabled {
+  opacity: 1;
+  border-color: var(--text-dim);
+  color: var(--text-medium);
+  -webkit-text-fill-color: currentColor;
+}
 
 .arcade-input,
 .profile-modal-content input[type="text"],
