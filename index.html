@@ -33,11 +33,22 @@
         <button id="enterLobbyBtn" class="arcade-btn arcade-btn-primary" type="button">ENTER LOBBY</button>
       </div>
 
-      <div class="solo-entry">
-        <button id="soloBtn" class="arcade-btn arcade-btn-secondary solo-btn" type="button">SOLO</button>
-        <span id="soloBestName" class="solo-best" aria-live="polite">BEST 0</span>
+      <div class="solo-launch">
+        <div class="round-time-field">
+          <label class="form-label" for="soloRoundTime">Time per word</label>
+          <select id="soloRoundTime" class="round-time-select">
+            <option value="10" selected>10 seconds</option>
+            <option value="20">20 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+          </select>
+        </div>
+        <div class="solo-entry">
+          <button id="soloBtn" class="arcade-btn arcade-btn-secondary solo-btn" type="button">SOLO</button>
+          <span id="soloBestName" class="solo-best" aria-live="polite">BEST 0</span>
+        </div>
+        <p class="solo-entry-hint">10 rounds · works without a server</p>
       </div>
-      <p class="solo-entry-hint">10 rounds · 10 seconds each · works without a server</p>
 
       <p id="nameError" class="error" role="alert"></p>
     </div>
@@ -66,9 +77,20 @@
 
       <p id="lobbyError" class="error" role="alert"></p>
 
-      <div class="solo-entry lobby-solo-entry">
-        <button id="lobbySoloBtn" class="arcade-btn arcade-btn-secondary solo-btn" type="button">SOLO</button>
-        <span id="soloBestLobby" class="solo-best" aria-live="polite">BEST 0</span>
+      <div class="solo-launch lobby-solo-entry">
+        <div class="round-time-field">
+          <label class="form-label" for="lobbySoloRoundTime">Time per word</label>
+          <select id="lobbySoloRoundTime" class="round-time-select">
+            <option value="10" selected>10 seconds</option>
+            <option value="20">20 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+          </select>
+        </div>
+        <div class="solo-entry">
+          <button id="lobbySoloBtn" class="arcade-btn arcade-btn-secondary solo-btn" type="button">SOLO</button>
+          <span id="soloBestLobby" class="solo-best" aria-live="polite">BEST 0</span>
+        </div>
       </div>
 
       <p class="online-count"><span class="online-count-label">Players online:</span> <span id="onlineCount">0</span></p>
@@ -96,6 +118,18 @@
         <div class="category-toggles-row" id="categoryTogglesRow" role="group" aria-labelledby="categoryTogglesLabel">
           <!-- toggles rendered by JS -->
         </div>
+      </div>
+      <div class="round-time-field room-round-time-field">
+        <div>
+          <label class="form-label" for="roomRoundTime">Time per word</label>
+          <span id="roomRoundTimeHint" class="room-round-time-hint">Set by the host</span>
+        </div>
+        <select id="roomRoundTime" class="round-time-select" aria-describedby="roomRoundTimeHint" disabled>
+          <option value="10" selected>10 seconds</option>
+          <option value="20">20 seconds</option>
+          <option value="30">30 seconds</option>
+          <option value="60">60 seconds</option>
+        </select>
       </div>
       <p id="roomReadyStatus" class="waiting-text" aria-live="polite">0/0 ready</p>
       <div class="room-lobby-btns">
@@ -305,7 +339,7 @@
       <!-- STEP 4: RACE THE CLOCK -->
       <div class="tutorial-step">
         <h2 class="tutorial-step-label">Step 4 · Race the clock</h2>
-        <p class="tutorial-step-text">10 rounds · 10 seconds each · highest total wins.</p>
+        <p class="tutorial-step-text">10 rounds · highest total wins.</p>
         <div class="tutorial-countdown" aria-hidden="true">
            <span class="countdown-num" style="--i:0">3</span>
            <span class="countdown-num" style="--i:1">2</span>

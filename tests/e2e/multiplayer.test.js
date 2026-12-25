@@ -516,6 +516,73 @@ function assertUniquePlayerIds(players, label) {
   );
 }
 
+// Exercise the actual controls in the mobile layout, rather than calling the
+// application's setting functions directly. Native select popups are rendered
+// by Chromium outside the page; dispatching change models their selection.
+async function selectRoundTime(page, selector, seconds) {
+  await page.evaluate(sel => document.querySelector(sel)?.scrollIntoView({ block: 'center' }), selector);
+  const control = await page.evaluate(sel => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      tag: el.tagName, disabled: el.disabled, value: el.value,
+      options: [...el.options].map(option => Number(option.value)),
+      left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+      width: innerWidth, height: innerHeight,
+      hit: (() => {
+        const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return target === el || el.contains(target);
+      })(),
+      visible: getComputedStyle(el).visibility === 'visible' && getComputedStyle(el).display !== 'none'
+    };
+  }, selector);
+  assert.ok(control, `${selector} must exist`);
+  assert.equal(control.tag, 'SELECT');
+  assert.deepEqual(control.options, [10, 20, 30, 60]);
+  assert.equal(control.disabled, false);
+  assert.ok(control.visible && control.right > control.left && control.bottom > control.top,
+    `${selector} must be visible`);
+  assert.ok(control.left >= 0 && control.right <= control.width &&
+    control.top >= 0 && control.bottom <= control.height,
+  `${selector} must fit the mobile viewport: ${JSON.stringify(control)}`);
+  assert.ok(control.hit, `${selector} must not be covered`);
+  await page.evaluate((sel, value) => {
+    const el = document.querySelector(sel);
+    el.value = String(value);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, selector, seconds);
+}
+
+async function assertSelectedTime(page, selector, seconds, disabled) {
+  await page.waitForFunction((sel, value, locked) => {
+    const el = document.querySelector(sel);
+    return !!el && el.value === String(value) && el.disabled === locked;
+  }, [selector, seconds, disabled], TEST_TIMEOUT);
+}
+
+async function assertLiveDuration(page, seconds, earliestStart) {
+  const state = await readClient(page);
+  assert.equal(state.roundDuration, seconds * 1000, 'client timer must use chosen duration');
+  assert.ok(state.deadline >= earliestStart + seconds * 1000 - 1000,
+    `deadline too early for ${seconds}s: ${state.deadline - earliestStart}ms`);
+  assert.ok(state.deadline <= Date.now() + seconds * 1000 + 1000,
+    `deadline too late for ${seconds}s`);
+  assert.ok(state.deadline - Date.now() > (seconds - 5) * 1000,
+    'the live countdown must have nearly the full chosen duration remaining');
+  await page.waitForFunction(duration => {
+    const text = document.getElementById('timerDisplay').textContent.trim();
+    const displayed = Number(text);
+    return /^\d+$/.test(text) && displayed <= duration && displayed >= duration - 5;
+  }, [seconds], 5000);
+  const displayed = await page.evaluate(() => Number(document.getElementById('timerDisplay').textContent));
+  await page.waitForFunction(previous => {
+    const text = document.getElementById('timerDisplay').textContent.trim();
+    return /^\d+$/.test(text) && Number(text) < previous && Number(text) > 0;
+  }, [displayed], 4000);
+  return state;
+}
+
 // ── Tests ────────────────────────────────────────────
 
 async function run() {
@@ -524,6 +591,7 @@ async function run() {
   const results = [];
 
   async function test(name, fn) {
+    if (process.env.E2E_TIME_PER_WORD_ONLY === '1' && !name.startsWith('time per word:')) return;
     try {
       await fn();
       results.push({ ok: true, name });
@@ -535,6 +603,72 @@ async function run() {
   }
 
   try {
+    await test('time per word: solo mobile choices and live 20/30 second timers', async () => {
+      for (const seconds of [20, 30]) {
+        const page = await openClient(browser, server.origin);
+        try {
+          await waitForScreen(page, 'nameScreen');
+          await assertSelectedTime(page, '#soloRoundTime', 10, false);
+          if (seconds === 30) await enterName(page, 'SoloTimerLobby');
+          const selector = seconds === 20 ? '#soloRoundTime' : '#lobbySoloRoundTime';
+          const otherSelector = seconds === 20 ? '#lobbySoloRoundTime' : '#soloRoundTime';
+          for (const choice of [10, 20, 30, 60, seconds]) {
+            await selectRoundTime(page, selector, choice);
+            await assertSelectedTime(page, selector, choice, false);
+            await assertSelectedTime(page, otherSelector, choice, false);
+          }
+          const started = Date.now();
+          await page.tap(seconds === 20 ? '#soloBtn' : '#lobbySoloBtn');
+          await waitForRound(page, 1);
+          await assertLiveDuration(page, seconds, started);
+          assert.deepEqual(page.pageErrors, []);
+        } finally {
+          await page.close();
+        }
+      }
+    });
+
+    await test('time per word: host mobile choices, guest authority, reload and live 20/30 second timers', async () => {
+      for (const seconds of [20, 30]) {
+        const host = await openClient(browser, server.origin, { name: `TimerHost${seconds}` });
+        const guest = await openClient(browser, server.origin, { name: `TimerGuest${seconds}` });
+        try {
+          const code = await createRoom(host);
+          await joinRoom(guest, code);
+          await assertSelectedTime(host, '#roomRoundTime', 10, false);
+          await assertSelectedTime(guest, '#roomRoundTime', 10, true);
+          for (const choice of [10, 20, 30, 60, seconds]) {
+            await selectRoundTime(host, '#roomRoundTime', choice);
+            await assertSelectedTime(guest, '#roomRoundTime', choice, true);
+          }
+          // A forged guest command must not change the authoritative setting.
+          await guest.evaluate(() => { socket.emit('updateRoundTime', { roundTime: 10 }); });
+          await guest.waitForTimeout(300);
+          await assertSelectedTime(host, '#roomRoundTime', seconds, false);
+          await assertSelectedTime(guest, '#roomRoundTime', seconds, true);
+          await reload(guest);
+          await waitForLobby(guest);
+          await assertSelectedTime(guest, '#roomRoundTime', seconds, true);
+          await Promise.all([markReady(host), markReady(guest)]);
+          const started = Date.now();
+          await Promise.all([startGame(host), waitForRound(guest, 1)]);
+          const hostRound = await assertLiveDuration(host, seconds, started);
+          const guestRound = await assertLiveDuration(guest, seconds, started);
+          assert.equal(guestRound.deadline, hostRound.deadline, 'players share the server deadline');
+          await reload(guest);
+          await waitForRound(guest, 1);
+          const restored = await readClient(guest);
+          assert.equal(restored.deadline, hostRound.deadline, 'reload must preserve the deadline');
+          assert.equal(restored.roundDuration, seconds * 1000, 'reload preserves the full duration');
+          assert.deepEqual(host.pageErrors, []);
+          assert.deepEqual(guest.pageErrors, []);
+        } finally {
+          await host.close();
+          await guest.close();
+        }
+      }
+    });
+
     await test('same-name pages stay distinct through lobby reloads (host, readiness intact)', async () => {
       const alice = await openClient(browser, server.origin, { name: 'SameName' });
       const bob = await openClient(browser, server.origin, { name: 'SameName' });

@@ -136,6 +136,84 @@ function submit(client, word, roundStart) {
   });
 }
 
+for (const seconds of [20, 30]) {
+  test(`round time ${seconds} is authoritative across rounds, resume and rematch`, async (t) => {
+    const ctx = await createContext(t, { totalRounds: 2 }).start();
+    const a = await register(ctx, 'Alice');
+    const b = await register(ctx, 'Bob');
+    a.client.emit('createRoom');
+    const room = await a.client.waitFor('roomCreated');
+    assert.equal(room.roundTime, 10);
+    b.client.emit('joinRoom', { code: room.code });
+    assert.equal((await b.client.waitFor('roomJoined')).roundTime, 10);
+    b.client.emit('updateRoundTime', { roundTime: seconds });
+    await b.client.waitFor('error', e => e.message === 'Only the host can change round time');
+    for (const value of ['20', 15, null, 0]) {
+      a.client.emit('updateRoundTime', { roundTime: value });
+      await a.client.waitFor('error', e => e.message === 'Invalid round time');
+    }
+    a.client.emit('updateRoundTime', { roundTime: seconds });
+    assert.equal((await b.client.waitFor('roundTimeUpdated')).roundTime, seconds);
+    await readyUp(a.client);
+    await readyUp(b.client);
+    a.client.emit('startGame', { useRoundTime: true });
+    const first = await a.client.waitFor('roundStart');
+    assert.equal(first.timeLeft, seconds);
+    assert.equal(first.deadline, ctx.clock.now() + seconds * 1000);
+    a.client.emit('updateRoundTime', { roundTime: 10 });
+    a.client.emit('setComfortMode', { enabled: true });
+    await b.client.waitFor('comfortModeUpdated');
+    ctx.clock.tick(seconds * 1000 - 1);
+    assert.equal(ctx.instance.getState().rooms[0].state, 'playing');
+    ctx.clock.tick(1);
+    await a.client.waitFor('roundEnd');
+    a.client.emit('updateRoundTime', { roundTime: 10 });
+    a.client.emit('setComfortMode', { enabled: false });
+    await b.client.waitFor('comfortModeUpdated', e => !e.comfortMode);
+    await a.client.disconnect();
+    await waitUntil(() => !ctx.instance.getState().sessions.find(s => s.playerId === a.confirmed.playerId).connected);
+    const resumed = await resumeClient(ctx.url, a.confirmed.resumeToken);
+    ctx.track(resumed.client);
+    assert.equal(resumed.snapshot.roundTime, seconds);
+    assert.equal(resumed.snapshot.state, 'paused');
+    ctx.clock.tick(5000);
+    const second = await resumed.client.waitFor('roundStart', r => r.round === 2);
+    assert.equal(second.timeLeft, seconds);
+    assert.equal(second.deadline, ctx.clock.now() + seconds * 1000);
+    ctx.clock.tick(seconds * 1000);
+    await resumed.client.waitFor('roundEnd', r => r.round === 2);
+    ctx.clock.tick(5000);
+    await resumed.client.waitFor('gameEnd');
+    resumed.client.emit('requestPlayAgain');
+    await b.client.waitFor('playAgainVote', v => v.voteCount === 1);
+    b.client.emit('requestPlayAgain');
+    assert.equal((await resumed.client.waitFor('gameReset')).roundTime, seconds);
+    await readyUp(resumed.client);
+    await readyUp(b.client);
+    resumed.client.emit('startGame', { useRoundTime: true });
+    assert.equal((await resumed.client.waitFor('roundStart')).timeLeft, seconds);
+  });
+}
+
+test('modern default and explicit ten override comfort while legacy remains compatible', async (t) => {
+  for (const mode of ['modern', 'explicit', 'legacy']) {
+    const ctx = await createContext(t).start();
+    const a = await register(ctx, 'Alice');
+    const b = await register(ctx, 'Bob');
+    await createAndJoin(ctx, a, b);
+    a.client.emit('setComfortMode', { enabled: true });
+    await b.client.waitFor('comfortModeUpdated');
+    if (mode === 'explicit') {
+      a.client.emit('updateRoundTime', { roundTime: 10 });
+      await b.client.waitFor('roundTimeUpdated');
+    }
+    await readyUp(a.client);
+    await readyUp(b.client);
+    a.client.emit('startGame', mode === 'modern' ? { useRoundTime: true } : undefined);
+    assert.equal((await a.client.waitFor('roundStart')).timeLeft, mode === 'legacy' ? 15 : 10);
+  }
+});
+
 test('lobby capacity, readiness, reconnect gate, and start all use the stable roster', async (t) => {
   const ctx = await createContext(t, { maxPlayers: 2 }).start();
   const a = await register(ctx, 'Alice');

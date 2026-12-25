@@ -18,7 +18,7 @@ node server.js
   - Manages game rooms
   - Handles real-time game state
   - Validates words against dictionary
-  - Runs 10-round matches with 10-second timer per round
+  - Runs 10-round matches with a configurable timer per round
 
 - **`package.json`** - Dependencies (express, socket.io, compression)
 
@@ -48,10 +48,10 @@ node server.js
 
 1. **Create Room** - Enter name, click "Create Room", share 6-digit code
 2. **Join Room** - Enter name + code, click "Join Room"
-3. **Configure** - Host toggles word categories (noun, verb, adjective, adverb, countries) in the lobby
+3. **Configure** - Host toggles word categories and chooses the time per word (10, 20, 30, or 60 seconds; default 10) in the lobby. Solo players choose their own time before starting.
 4. **Ready Up** - Players mark themselves ready once configured
 5. **Start** - Host clicks "Start Game" when both connected
-6. **Play** - 10 rounds, 10 seconds each:
+6. **Play** - 10 rounds at the selected duration:
    - See letter pair (e.g., A...T)
    - Use the on-screen keyboard (or a physical keyboard) to type a word starting with A and ending with T
    - Press **Submit Word** or Enter
@@ -77,8 +77,9 @@ node server.js
 - No persistent storage (rooms deleted when empty)
 
 ### Timing
-- Server-side synchronized timer (10 seconds per round)
+- Server-side synchronized multiplayer timer; the lobby setting applies to all rounds and rematches
 - Client displays countdown from server deadline
+- Solo best scores are tracked separately for each duration
 - Late submissions ignored (after timer expires)
 
 ### Word Validation
@@ -116,6 +117,7 @@ node server.js
 - `leaveRoom` / `returnToLobby` - Permanent leave / return after a finished game
 - `requestPlayAgain` - Vote for a rematch
 - `updateCategories(categories)` - Host updates category toggles
+- `updateRoundTime({roundTime})` - Host sets the lobby time per word
 - `setComfortMode({enabled})` - Sync comfort preference
 - `sendReaction({emoji})` - Send an emoji reaction
 - `challengePlayer` / `acceptChallenge` / `declineChallenge` / `cancelChallenge` - Direct challenges
@@ -131,6 +133,7 @@ node server.js
 - `roundEnd({results, pair, round, totalRounds})`
 - `gameEnd({players, rankings, winnerId, isTie, canPlayAgain})`
 - `gameReset` / `playAgainVote` / `categoriesUpdated` / `comfortModeUpdated` / `playerLobbyReady`
+- `roundTimeUpdated({roundTime})` - Authoritative lobby time per word
 - `onlinePlayers` / `reactionReceived` / `error({message})`
 
 ## Socket.io Client Usage

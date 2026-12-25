@@ -215,6 +215,7 @@ function offerNewSessionAfterConflict(message) {
 }
 
 function refreshInputAvailability() {
+  renderRoomRoundTime();
   const open = typeof isWordInputOpen === 'function' && isWordInputOpen();
   if (typeof setKeyboardEnabled === 'function') setKeyboardEnabled(open);
 
@@ -363,6 +364,7 @@ let _renamingViaProfile = false; // set while an editName round-trip is in fligh
 let wordLookupClient = {};
 let wordCategoriesClient = {};
 let roomCategories = { noun_adj_verb: true, countries: true, us_states: true, us_cities: true };
+let roomRoundTime = 10;
 let autoJoinRoomCode = null;  // from URL param ?room=
 let roundScores = { me: 0, opp: 0 }; // live score feed for the always-visible hint
 let disconnectPlayers = new Map(); // playerId -> name, survives multi-disconnect banners
@@ -373,7 +375,7 @@ let finishedVoterIds = []; // authoritative play-again voter ids for the current
 const SOLO_BEST_STORAGE_KEY = 'wb_solo_best_v1';
 const SOLO_PLAYER_ID = 'solo-player';
 const SOLO_TOTAL_ROUNDS = 10;
-const SOLO_ROUND_MS = 10000;
+const ROUND_TIMES = [10, 20, 30, 60];
 const SOLO_BONUS_WINDOW_MS = 3000;
 const SOLO_RESULT_PAUSE_MS = 2600;
 let soloMode = false;
@@ -387,6 +389,8 @@ let soloRoundEnding = false;
 let soloAdvanceTimer = null;
 let soloPreviousBest = 0;
 let soloBest = 0;
+let soloRoundTime = 10;
+const soloBestsInMemory = new Map();
 let soloReturnScreen = 'nameScreen';
 
 const $ = id => document.getElementById(id);
@@ -533,22 +537,32 @@ function saveProfile(profile) {
 }
 
 // === Solo best score (versioned localStorage, corrupt-safe) ===
-function loadSoloBest() {
+function normalizeRoundTime(value) {
+  const n = value === '' || value == null ? NaN : Number(value);
+  return ROUND_TIMES.includes(n) ? n : 10;
+}
+
+function soloBestKey(duration) {
+  return duration === 10 ? SOLO_BEST_STORAGE_KEY : `${SOLO_BEST_STORAGE_KEY}_${duration}`;
+}
+
+function loadSoloBest(duration = soloRoundTime) {
   try {
-    const raw = localStorage.getItem(SOLO_BEST_STORAGE_KEY);
-    if (raw === null || raw === '') return 0;
+    const raw = localStorage.getItem(soloBestKey(duration));
+    if (raw === null || raw === '') return soloBestsInMemory.get(duration) || 0;
     const value = Number(raw);
-    if (!Number.isFinite(value) || value <= 0) return 0;
-    return Math.floor(value);
+    if (!Number.isFinite(value) || value <= 0) return soloBestsInMemory.get(duration) || 0;
+    return Math.max(Math.floor(value), soloBestsInMemory.get(duration) || 0);
   } catch (error) {
-    return 0;
+    return soloBestsInMemory.get(duration) || 0;
   }
 }
 
-function saveSoloBest(value) {
+function saveSoloBest(value, duration = soloRoundTime) {
   const normalized = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  soloBestsInMemory.set(duration, normalized);
   try {
-    localStorage.setItem(SOLO_BEST_STORAGE_KEY, String(normalized));
+    localStorage.setItem(soloBestKey(duration), String(normalized));
   } catch (error) {
     // Storage can be blocked in privacy mode; the run still works in memory.
   }
@@ -934,6 +948,14 @@ function renderRoomLobby() {
   }
 
   renderCategoryToggles();
+  renderRoomRoundTime();
+}
+
+function renderRoomRoundTime() {
+  const select = $('roomRoundTime');
+  if (!select) return;
+  select.value = String(roomRoundTime);
+  select.disabled = !myRoomCode || !isHost || !canSendRoomCommand();
 }
 
 function copyToClipboard(text) {
@@ -1022,6 +1044,7 @@ function resetGamePhaseForLobby() {
 
 function resetRoomState() {
   myRoomCode = null;
+  roomRoundTime = 10;
   isHost = false;
   players = [];
   roomHostId = null;
@@ -1167,6 +1190,7 @@ function applyRoomEntry(data) {
   authoritativeReady = true;
   autoJoinRoomCode = null;
   myRoomCode = data.code;
+  roomRoundTime = normalizeRoundTime(data.roundTime);
   roomHostId = data.hostId || null;
   isHost = !!myPlayerId && roomHostId === myPlayerId;
   if (data.categories) roomCategories = { ...roomCategories, ...data.categories };
@@ -1226,6 +1250,7 @@ function applyRoomStateSnapshot(snapshot) {
   // later roomless transition cannot unexpectedly join an old link.
   autoJoinRoomCode = null;
   myRoomCode = code;
+  roomRoundTime = normalizeRoundTime(snapshot.roundTime);
   roomHostId = snapshot.hostId || null;
   isHost = !!myPlayerId && roomHostId === myPlayerId;
   roomCategories = {
@@ -1452,6 +1477,7 @@ socket.on('challengeAccepted', (data) => {
     hostId: data.hostId,
     players: data.players,
     categories: data.categories,
+    roundTime: data.roundTime,
     maxPlayers: data.maxPlayers,
     matchId: data.matchId
   });
@@ -1537,6 +1563,20 @@ const soloBtn = $('soloBtn');
 if (soloBtn) soloBtn.addEventListener('click', startSoloRun);
 const lobbySoloBtn = $('lobbySoloBtn');
 if (lobbySoloBtn) lobbySoloBtn.addEventListener('click', startSoloRun);
+const soloRoundTimeSelects = [$('soloRoundTime'), $('lobbySoloRoundTime')].filter(Boolean);
+function syncSoloRoundTimeSelects() {
+  for (const select of soloRoundTimeSelects) select.value = String(soloRoundTime);
+}
+syncSoloRoundTimeSelects();
+for (const select of soloRoundTimeSelects) {
+  select.addEventListener('change', () => {
+    if (soloMode) return;
+    soloRoundTime = normalizeRoundTime(select.value);
+    syncSoloRoundTimeSelects();
+    soloBest = loadSoloBest(soloRoundTime);
+    renderSoloBestBadges();
+  });
+}
 
 $('playerNameInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') submitNameFromInput();
@@ -1587,7 +1627,18 @@ $('readyUpLobbyBtn').addEventListener('click', () => {
 });
 
 $('startGameBtn').addEventListener('click', () => {
-  emitRoomCommand('startGame');
+  emitRoomCommand('startGame', { useRoundTime: true });
+});
+
+const roomRoundTimeSelect = $('roomRoundTime');
+if (roomRoundTimeSelect) roomRoundTimeSelect.addEventListener('change', () => {
+  const requested = Number(roomRoundTimeSelect.value);
+  // Always put the control back until the server broadcasts its decision.
+  renderRoomRoundTime();
+  if (!myRoomCode || !isHost || soloMode || currentRound !== 0 ||
+      !$('roomLobbyScreen')?.classList.contains('active') ||
+      !ROUND_TIMES.includes(requested)) return;
+  emitRoomCommand('updateRoundTime', { roundTime: requested });
 });
 
 // Category toggle click handler
@@ -2193,7 +2244,12 @@ function getSoloExamples(pair) {
   return [...words].slice(0, 5);
 }
 
-function startSoloRun() {
+function startSoloRun(event) {
+  // Capture the selection only for a new run; replay retains its duration.
+  const selectedControl = event?.currentTarget === lobbySoloBtn
+    ? $('lobbySoloRoundTime') : $('soloRoundTime');
+  const selectedDuration = soloMode ? soloRoundTime
+    : normalizeRoundTime(selectedControl?.value ?? soloRoundTime);
   const pairs = Object.keys(wordLookupClient)
     .filter(key => wordLookupClient[key] && wordLookupClient[key].size > 0);
   if (!pairs.length) {
@@ -2206,6 +2262,8 @@ function startSoloRun() {
       ? 'lobbyScreen'
       : 'nameScreen';
   }
+  soloRoundTime = selectedDuration;
+  syncSoloRoundTimeSelects();
 
   clearTimeout(soloAdvanceTimer);
   soloAdvanceTimer = null;
@@ -2220,7 +2278,7 @@ function startSoloRun() {
   soloSubmission = null;
   soloRoundEnding = false;
   soloMatchId = 'solo-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-  soloPreviousBest = Math.max(loadSoloBest(), soloBest || 0);
+  soloPreviousBest = loadSoloBest(soloRoundTime);
   soloBest = soloPreviousBest;
   roundScores = { me: 0, opp: 0 };
   roomCategories = { noun_adj_verb: true, countries: true, us_states: true, us_cities: true };
@@ -2267,8 +2325,8 @@ function startSoloRound() {
   soloSubmission = null;
   soloRoundEnding = false;
   soloRoundStartTime = Date.now();
-  roundDeadline = soloRoundStartTime + SOLO_ROUND_MS;
-  currentRoundDuration = SOLO_ROUND_MS;
+  roundDeadline = soloRoundStartTime + soloRoundTime * 1000;
+  currentRoundDuration = soloRoundTime * 1000;
   currentRound = soloRound;
   totalRounds = SOLO_TOTAL_ROUNDS;
   currentStartLetter = pair[0];
@@ -2282,7 +2340,7 @@ function startSoloRound() {
     startLetter: pair[0],
     endLetter: pair[1],
     deadline: roundDeadline,
-    timeLeft: SOLO_ROUND_MS / 1000,
+    timeLeft: soloRoundTime,
     matchId: soloMatchId
   }, { solo: true });
   updateScoreHint();
@@ -2324,7 +2382,7 @@ function endSoloRound() {
   updateScoreHint();
 
   // Keep the ending guard set until the next round starts. A submit-side
-  // timeout can race the 10s timer; it must not score the same round twice.
+  // The timeout can race the round timer; it must not score the same round twice.
   const finalRound = soloRound >= SOLO_TOTAL_ROUNDS;
   soloAdvanceTimer = setTimeout(() => {
     soloAdvanceTimer = null;
@@ -3115,6 +3173,7 @@ socket.on('gameReset', (data) => {
     isHost = !!myPlayerId && roomHostId === myPlayerId;
   }
   if (data.categories) roomCategories = { ...data.categories };
+  roomRoundTime = normalizeRoundTime(data.roundTime);
   playAgainVoted = false;
   finishedGameEnd = null;
   finishedVoterIds = [];
@@ -3139,6 +3198,12 @@ socket.on('categoriesUpdated', (data) => {
     roomCategories = data.categories;
     renderCategoryToggles();
   }
+});
+
+socket.on('roundTimeUpdated', (data) => {
+  if (!myRoomCode || !data || !ROUND_TIMES.includes(data.roundTime)) return;
+  roomRoundTime = data.roundTime;
+  renderRoomRoundTime();
 });
 
 socket.on('comfortModeUpdated', (data) => {

@@ -74,6 +74,8 @@ serves the real app from the real game server (not the fake socket) and covers:
   and transient transport recovery with the same player id and no duplicate.
 - Finished-game restore of play-again votes, `canPlayAgain: false` hiding the
   dead rematch action, and host-departure forfeit state surviving a refresh.
+- Mobile pre-game time-per-word controls and live 20- and 30-second countdowns
+  in both solo and multiplayer, including the guest's read-only room setting.
 
 The suite prefers the exported `createGameServer` factory (using test-only rule
 overrides for shorter rounds) and falls back to spawning `server.js` with
@@ -102,5 +104,6 @@ onset during the tile entrance), viewport and safe-area fit with real 2- and
 
 Server tests use `createGameServer` with an injected manual clock to exercise
 session resume, token expiry, identity/roster semantics, forfeits, timers and
-room lifecycle deterministically. They are owned by the server lane; the
+room lifecycle deterministically. Round time tests check host-only lobby edits,
+validation, and authoritative deadlines across rounds and rematches. The
 aggregate `npm test` treats them as the first gate.
