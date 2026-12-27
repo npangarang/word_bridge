@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
-const { execSync } = require('child_process');
+const zlib = require('zlib');
 const { RegExpMatcher, englishDataset, englishRecommendedTransformers } = require('obscenity');
 
 // ── Configuration ────────────────────────────────────
@@ -11,12 +10,17 @@ const STATES_FILE = './us_states.txt';
 const CITIES_FILE = './us_cities.txt';
 const OUTPUT_FILE = './word_lookup.json';
 
-const POS_FILE = './part-of-speech.txt';
-const POS_URL = 'https://raw.githubusercontent.com/en-wl/wordlist/master/pos/part-of-speech.txt';
+const POS_FILE = './dictionary/legacy-categories.json.gz';
+const DEMONYMS_FILE = './demonyms.txt';
+const CURATED_FILE = './dictionary/curated-inflections.txt';
+const MODERN_FILE = './dictionary/curated-modern.txt';
+const GENERAL_FILE = './dictionary/curated-general.txt';
+const VARIANTS_FILE = './dictionary/wordnet-wordnik-variants.txt';
+const LONG_POS_FILE = './dictionary/wordnet-long-pos.txt';
 const CATEGORIES_FILE = './word_categories.json';
 
 const MIN_LEN = 3;
-const MAX_LEN = 12;
+const MAX_LEN = 20;
 
 // ── Helpers ──────────────────────────────────────────
 
@@ -78,80 +82,17 @@ function loadUSCities() {
   return cities;
 }
 
-function downloadPOSFile() {
-  if (fs.existsSync(POS_FILE)) {
-    const stat = fs.statSync(POS_FILE);
-    console.log(`  Using cached ${POS_FILE} (${(stat.size / 1024 / 1024).toFixed(2)} MB)`);
-    return;
-  }
-  console.log(`  Downloading POS file from ${POS_URL}...`);
-  try {
-    execSync(`curl -fsSL -o "${POS_FILE}" "${POS_URL}"`, { stdio: 'inherit' });
-  } catch (err) {
-    // Fallback to Node's https module if curl fails
-    console.log('  curl failed, falling back to https module...');
-    const file = fs.createWriteStream(POS_FILE);
-    https.get(POS_URL, (response) => {
-      if (response.statusCode !== 200) {
-        throw new Error(`Failed to download: HTTP ${response.statusCode}`);
-      }
-      response.pipe(file);
-      file.on('finish', () => file.close());
-    }).on('error', (err) => {
-      fs.unlink(POS_FILE, () => {});
-      throw err;
-    });
-    // Wait for the download to complete (simple sync wrapper)
-    const startTime = Date.now();
-    while (!file.closed && Date.now() - startTime < 60000) {
-      require('child_process').execSync('sleep 0.1');
-    }
-  }
-  console.log(`  Saved to ${POS_FILE}`);
-}
-
 function loadPOSTags() {
-  const content = fs.readFileSync(POS_FILE, 'utf8');
-  const lines = content.split('\n');
+  // This committed snapshot preserves the categories of the previously shipped
+  // dictionary without downloading a mutable, unpinned POS database.
+  const categories = JSON.parse(zlib.gunzipSync(fs.readFileSync(POS_FILE)));
   const posMap = new Map();
-  let parsed = 0;
-  let skippedNonAlpha = 0;
-  let skippedLength = 0;
-
-  for (const line of lines) {
-    const tabIdx = line.indexOf('\t');
-    if (tabIdx < 0) continue;
-
-    const word = line.substring(0, tabIdx).toLowerCase();
-    const tags = line.substring(tabIdx + 1);
-
-    if (!/^[a-z]+$/.test(word)) {
-      skippedNonAlpha++;
-      continue;
-    }
-    if (word.length < MIN_LEN || word.length > MAX_LEN) {
-      skippedLength++;
-      continue;
-    }
-
-    // Strip '|' separators (WordNet source markers); keep tag letters
+  for (const [word, cats] of Object.entries(categories)) {
     const tagSet = new Set();
-    for (const c of tags) {
-      if (c === '|') continue;
-      tagSet.add(c);
-    }
-
-    const existing = posMap.get(word);
-    if (existing) {
-      for (const c of tagSet) existing.add(c);
-    } else {
-      posMap.set(word, tagSet);
-    }
-    parsed++;
+    if (cats.includes('noun_adj_verb')) tagSet.add('N');
+    if (cats.includes('preposition')) tagSet.add('P');
+    posMap.set(word, tagSet);
   }
-
-  console.log(`  Parsed ${parsed.toLocaleString()} word entries (skipped ${skippedNonAlpha} non-alpha, ${skippedLength} length)`);
-  console.log(`  Unique words in POS map: ${posMap.size.toLocaleString()}`);
   return posMap;
 }
 
@@ -376,12 +317,43 @@ if (citiesAdded > 0) {
 
 report(lookup, 'After US Cities');
 
+// Explicitly curated words, not algorithmic suffix guesses. Apply exactly the
+// same profanity policy as every other source, including supplementary slurs.
+function addCuratedFile(filename) {
+  const words = fs.readFileSync(filename, 'utf8').split(/\r?\n/)
+    .map(line => line.trim().toLowerCase())
+    .filter(line => line && !line.startsWith('#'));
+  let added = 0;
+  for (const word of words) {
+    if (isValidPrimary(word) && addToLookup(lookup, word)) added++;
+  }
+  console.log(`  ${filename}: ${added} added`);
+  return words.filter(isValidPrimary);
+}
+console.log('\n═══ Curated demonyms and inflections ═══');
+const curatedWords = [
+  ...addCuratedFile(DEMONYMS_FILE),
+  ...addCuratedFile(CURATED_FILE),
+  ...addCuratedFile(MODERN_FILE),
+  ...addCuratedFile(GENERAL_FILE),
+  ...addCuratedFile(VARIANTS_FILE)
+];
+
 // ── Phase 6: POS Categories ──────────────────────────
 
 console.log('\n═══ Phase 6: POS Categories ═══');
-console.log('Downloading/loading POS data...');
-downloadPOSFile();
+console.log('Loading pinned category snapshot...');
 const posMap = loadPOSTags();
+// Pinned WordNet lemma membership supplies POS for longer words; inflected
+// forms absent from that index stay untagged unless explicitly curated.
+for (const word of fs.readFileSync(LONG_POS_FILE, 'utf8').split(/\r?\n/)) {
+  if (/^[a-z]{13,20}$/.test(word) && !posMap.has(word)) posMap.set(word, new Set(['N']));
+}
+// Curated entries are nouns, adjectives, or verbs. Preserve existing category
+// semantics exactly, including deliberately untagged historical words.
+for (const word of curatedWords) {
+  if (!posMap.has(word)) posMap.set(word, new Set(['N']));
+}
 
 console.log('\nComputing word categories...');
 const { wordCategories, tagged, untagged, categoryCounts } =

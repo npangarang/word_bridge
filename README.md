@@ -1,8 +1,6 @@
 # WordBridge
 
-A real-time multiplayer word game where 2-8 players compete to find words matching shared letter pairs.
-
-![WordBridge UI](assets/screenshot.png)
+A word game with solo play and real-time matches for 2–8 players, finding words matching shared letter pairs.
 
 ## Quick Start
 
@@ -15,14 +13,11 @@ Then open **http://localhost:3000** in two browser tabs.
 
 ## How to Play
 
-1. Enter your name and click **Enter Lobby**
-2. Create a room or join with a 6-character room code from a friend
-3. Both players ready up, host clicks **Start Game**
-4. 10 rounds, 10 seconds each: see a letter pair (e.g., A...T)
-5. Use the on-screen keyboard (or type on a physical keyboard) to build a word starting with **A** and ending with **T** (e.g., "about")
-6. Press **Submit Word** or Enter — fastest valid word gets +1 bonus
-7. After each round, see both words and updated scores
-8. Highest total after 10 rounds wins
+1. Choose **Solo**, or enter your name and create or join a room using its 6-character code.
+2. Choose the time per word: 10, 20, 30 or 60 seconds (default 10). In a room, the host also configures word categories; players ready up before the host starts.
+3. For each of 10 rounds, enter a word matching the displayed first and last letters (e.g., "about" for A...T) in the native text input.
+4. Submit using **Submit Word** or Enter. In multiplayer, the first valid submission gets a +1 speed bonus.
+5. Round results show your answer, the top multiplayer totals, and one alternate word at a time when available. Open **Full standings** to see all players' results. After 10 rounds the highest multiplayer total wins; solo tracks a best score separately for each duration.
 
 ## Game Rules
 
@@ -30,7 +25,7 @@ Then open **http://localhost:3000** in two browser tabs.
 - **Invalid word**: 0 points for that round
 - **Speed bonus**: First valid submission gets +1 point
 - **Word categories**: Host can toggle noun/adjective/verb words, countries, US states and US cities
-- **Dictionary**: ~116K words from SCOWL 70, with curated demonyms (american, french, arab)
+- **Dictionary**: Local lookup with supplemental vocabulary and demonyms such as `arab`. See [dictionary sources and rebuild instructions](dictionary/README.md).
 - **Offensive terms**: Filtered out
 - **Disconnection**: A transient disconnect reserves the seat during a short grace window; a permanent departure can forfeit the match
 
@@ -40,14 +35,14 @@ Then open **http://localhost:3000** in two browser tabs.
 ├── server.js              # Node.js + Express + Socket.io server
 ├── game.js                # Client-side Socket.io logic
 ├── index.html             # Single-page app with screen state machine
-├── style.css              # Retro arcade styling
-├── word_lookup.json       # Pre-computed word lookup (601 S-L buckets)
+├── style.css              # Responsive game and lobby styles
+├── word_lookup.json       # Pre-computed word lookup
 ├── word_categories.json   # Word-to-category mapping
 ├── build_lookup.js        # Build script for dictionary data
 ├── tests/                 # Server, browser-UI and multi-client e2e suites
 ├── words_scowl70.txt      # Source dictionary (SCOWL 70)
 ├── package.json           # Dependencies
-└── assets/                # Screenshots and assets
+└── dictionary/            # Supplemental word sources and provenance
 ```
 
 ## Deployment
@@ -97,12 +92,11 @@ npx localtunnel --port 3000
 
 - **Server**: Express + Socket.io, manages game rooms for 2-8 players
 - **Client**: Single-page app with screen-state machine (name → lobby → room lobby → game → results → game end)
-- **Input**: Wordle-style on-screen keyboard with submit/backspace; no native text field, so mobile OS keyboards do not open. Hardware keyboards and paste still work
-- **Viewport**: The active game is a fixed dynamic-viewport grid; lobby/help/results keep normal document scrolling
+- **Input**: Native text input supports mobile and hardware keyboards; on iOS, tap the input if the keyboard does not open automatically.
 - **Sessions**: Per-tab resume token. A refresh or transient reconnect reclaims the same player/seat; grace expiry removes the player and reassigns the host. A second live tab sharing a token is rejected without kicking the incumbent
-- **Dictionary**: Pre-computed S-L pair lookup (~116K words, 601 active buckets)
+- **Dictionary**: Pre-computed S-L pair lookup
 - **Categories**: Noun/adjective/verb, countries, US states, US cities — host-configurable
-- **Timing**: Server-synchronized timer (10 seconds per round, 5-second pause between rounds)
+- **Timing**: Server-synchronized multiplayer timer; host selects 10, 20, 30 or 60 seconds per round. Solo has its own duration setting.
 - **Profiles**: Player profiles with emoji avatars
 
 ## Tests
@@ -114,7 +108,7 @@ npm run test:ui       # local Chromium UI regressions
 npm run test:e2e      # two-client browser lifecycle suites
 ```
 
-Tests need Node >= 22 and a local Chromium/Chrome (`CHROME_PATH` if not auto-detected). They install nothing and make no external requests. See `tests/README.md`.
+Tests need Node >= 22 and a local Chromium/Chrome (`CHROME_PATH` if not auto-detected). They install nothing and make no external requests. Mobile viewport emulation in desktop Chromium is not a real mobile browser or OS keyboard test; see `tests/README.md`.
 
 ## Socket Events
 

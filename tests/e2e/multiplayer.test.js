@@ -233,7 +233,7 @@ async function openClient(browser, origin, { url = '/', name = null, initScripts
   page.defaultTimeout = TEST_TIMEOUT;
   await page.goto(origin + url);
   await page.waitForFunction(
-    () => document.getElementById('wordDisplay') &&
+    () => document.getElementById('wordInput') &&
       typeof socket !== 'undefined' &&
       typeof myPlayerId !== 'undefined',
     [],
@@ -341,7 +341,7 @@ async function readClient(page) {
     roundDuration: currentRoundDuration,
     matchId: currentMatchId,
     submitted,
-    word: currentWord,
+    word: document.getElementById('wordInput').value,
     roundScores: { ...roundScores },
     playAgainVoted: typeof playAgainVoted !== 'undefined' ? playAgainVoted : null,
     finishedCanPlayAgain: finishedGameEnd ? finishedGameEnd.canPlayAgain : null,
@@ -355,8 +355,7 @@ async function readClient(page) {
       };
     })(),
     resultText: document.getElementById('resultCards').textContent,
-    wordDisplay: document.getElementById('wordDisplayValue').textContent,
-    keyboardDisabled: [...document.querySelectorAll('#gameKeyboard .word-key')].every(key => key.disabled),
+    inputLocked: document.getElementById('wordInput').disabled || document.getElementById('wordInput').readOnly,
     scoreboard: {
       you: document.getElementById('scoreHintYou')?.textContent || '',
       bestHidden: document.getElementById('scoreHintBestRow')?.hidden,
@@ -366,45 +365,49 @@ async function readClient(page) {
         label: row.getAttribute('aria-label')
       }))
     },
-    keyboardRows: [...document.querySelectorAll('#gameKeyboard .keyboard-row')].map(row => (
-      [...row.querySelectorAll('.word-key')].map(key => key.dataset.key || key.dataset.action)
-    )),
-    stack: (() => {
-      const rect = element => {
-        const r = element.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom };
-      };
-      const game = document.getElementById('gameScreen');
-      const style = getComputedStyle(game);
-      return {
-        reactions: rect(document.getElementById('gameReactions')),
-        submit: rect(document.getElementById('submitWordBtn')),
-        keyboard: rect(document.querySelector('.game-keyboard')),
-        contentBottom: game.getBoundingClientRect().bottom - parseFloat(style.paddingBottom)
-      };
-    })()
+    nativeInput: {
+      type: document.getElementById('wordInput').type,
+      absentCustomKeyboard: !document.getElementById('gameKeyboard'),
+      absentReactions: !document.getElementById('gameReactions')
+    }
   }));
 }
 
 function findWord(startLetter, endLetter) {
   const key = (startLetter + endLetter).toLowerCase();
   const candidates = LOOKUP[key] || [];
-  const word = candidates.find(candidate => /^[a-z-]{3,20}$/.test(candidate));
+  const word = candidates.filter(candidate => /^[a-z-]{3,20}$/.test(candidate))
+    .reduce((shortest, candidate) => !shortest || candidate.length < shortest.length ? candidate : shortest, null);
   if (!word) throw new Error(`No keyboard-typeable word found for pair ${key.toUpperCase()}`);
   return word;
 }
 
 async function submitWord(page, word) {
-  await page.waitForFunction(
-    () => typeof isWordInputOpen === 'function' && isWordInputOpen(),
-    [],
-    TEST_TIMEOUT
-  );
-  for (const character of word) {
-    await page.press(character);
+  try {
+    await page.waitForFunction(
+      () => wordLookupReady && wordCategoriesReady && isWordInputOpen(),
+      [],
+      TEST_TIMEOUT
+    );
+    await page.focus('#wordInput');
+    for (const character of word) {
+      await page.press(character);
+    }
+    await page.press('Enter');
+    await page.waitForFunction(() => submitted === true, [], 5000);
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      draft: document.querySelector('#wordInput').value,
+      pair: `${currentStartLetter}${currentEndLetter}`, round: currentRound,
+      deadline: roundDeadline, now: serverNow(), submitted,
+      open: isWordInputOpen(), lookupReady: wordLookupReady, categoriesReady: wordCategoriesReady,
+      dataFailed: wordDataFailed, categories: roomCategories,
+      feedback: document.querySelector('#wordFeedback').textContent,
+      screen: document.querySelector('.screen.active')?.id,
+      inputDisabled: document.querySelector('#wordInput').disabled
+    })).catch(() => null);
+    throw new Error(`${error.message}; attempted=${JSON.stringify(word)}; state=${JSON.stringify(state)}`, { cause: error });
   }
-  await page.press('Enter');
-  await page.waitForFunction(() => submitted === true, [], 5000);
 }
 
 async function reload(page) {
@@ -414,7 +417,7 @@ async function reload(page) {
   const currentUrl = await page.evaluate(() => location.href);
   await page.goto(currentUrl);
   await page.waitForFunction(
-    () => document.getElementById('wordDisplay') &&
+    () => document.getElementById('wordInput') &&
       typeof socket !== 'undefined' &&
       typeof myPlayerId !== 'undefined',
     [],
@@ -592,6 +595,7 @@ async function run() {
 
   async function test(name, fn) {
     if (process.env.E2E_TIME_PER_WORD_ONLY === '1' && !name.startsWith('time per word:')) return;
+    if (process.env.E2E_TEST_FILTER && !name.includes(process.env.E2E_TEST_FILTER)) return;
     try {
       await fn();
       results.push({ ok: true, name });
@@ -1212,17 +1216,9 @@ async function run() {
         assert.equal(bobGame.players.length, 2);
         assert.equal(aliceGame.code, bobGame.code);
         assert.equal(await alice.evaluate(() => isWordInputOpen()), true);
-        assert.deepEqual(aliceGame.keyboardRows, [
-          ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-          ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
-          ['-', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'backspace']
-        ]);
-        assert.equal(aliceGame.stack.reactions.bottom <= aliceGame.stack.submit.top + 0.5, true,
-          'reactions must sit above submit in the live game');
-        assert.equal(aliceGame.stack.submit.bottom <= aliceGame.stack.keyboard.top + 0.5, true,
-          'submit must sit above the live keyboard');
-        assert.ok(Math.abs(aliceGame.stack.keyboard.bottom - aliceGame.stack.contentBottom) <= 0.75,
-          'live keyboard must be flush with the bottom safe area');
+        assert.deepEqual(aliceGame.nativeInput, {
+          type: 'text', absentCustomKeyboard: true, absentReactions: true
+        });
         assert.deepEqual(aliceGame.scoreboard.opponents.map(row => `${row.name} ${row.score}`), ['ChallengeBob 0']);
         assert.deepEqual(bobGame.scoreboard.opponents.map(row => `${row.name} ${row.score}`), ['ChallengeAlice 0']);
         assert.equal(aliceGame.scoreboard.bestHidden, true, 'multiplayer score slot must not show solo BEST');
@@ -1319,8 +1315,8 @@ async function run() {
         );
         assert.equal(activeRestore.matchId, beforeActiveReload.matchId, 'matchId must be restored');
         assert.equal(activeRestore.submitted, true, 'own submission must be restored');
-        assert.equal(activeRestore.word, word2.toUpperCase(), 'submitted word must be restored');
-        assert.equal(activeRestore.keyboardDisabled, true, 'restored submission must keep input locked');
+        assert.equal(activeRestore.word.toLowerCase(), word2.toLowerCase(), 'submitted word must be restored');
+        assert.equal(activeRestore.inputLocked, true, 'restored submission must keep input locked');
         assert.equal(
           activeRestore.players.find(player => player.id === guestId)?.score,
           scoreAfterRound1,
@@ -1339,7 +1335,7 @@ async function run() {
         // reconnect must not wipe it (only a changed round/match may reset).
         const partialLetter = findWord(beforeDrop.start, beforeDrop.end)[0];
         await guest.press(partialLetter);
-        assert.equal((await readClient(guest)).word, partialLetter.toUpperCase());
+        assert.equal((await readClient(guest)).word.toLowerCase(), partialLetter.toLowerCase());
         await guest.evaluate(() => { socket.io.engine.close(); });
         await guest.waitForFunction(
           expected => typeof socket !== 'undefined' &&
@@ -1356,7 +1352,7 @@ async function run() {
         assert.equal(afterDrop.start, beforeDrop.start);
         assert.equal(afterDrop.end, beforeDrop.end);
         assert.equal(afterDrop.deadline, beforeDrop.deadline);
-        assert.equal(afterDrop.word, partialLetter.toUpperCase(),
+        assert.equal(afterDrop.word.toLowerCase(), partialLetter.toLowerCase(),
           'partial answer must survive the same-round reconnect');
         assert.equal(await guest.evaluate(() => isWordInputOpen()), true);
         assert.equal(afterDrop.submitted, false, 'unsent round should still accept input after reconnect');
@@ -1364,6 +1360,7 @@ async function run() {
         assertUniquePlayerIds(afterDrop.players, 'transient reconnect');
 
         // Clear the preserved partial answer before the normal submit loop.
+        await guest.focus('#wordInput');
         await guest.press('Backspace');
         assert.equal((await readClient(guest)).word, '');
 

@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
-
 * {
   margin: 0;
   padding: 0;
@@ -37,7 +35,7 @@
   --status-neutral: var(--text-medium);
 
   /* Type scale */
-  --font-display: 'Press Start 2P', 'Courier New', ui-monospace, monospace;
+  --font-display: 'Courier New', ui-monospace, monospace;
   --font-body:    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display",
                   "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   --font-mono:    ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -101,60 +99,6 @@ body::after {
   max-width: 560px;
   min-height: 100vh;
 }
-
-/* =========================================================================
-   ACTIVE GAME VIEWPORT
-   Scoped to the guessing screen only. Lobby/help/results keep document scroll.
-   The game surface is a fixed dynamic-viewport grid so the keyboard row never
-   moves when the timer, score or submission status changes.
-   ========================================================================= */
-html:has(#gameScreen.active),
-body:has(#gameScreen.active) {
-  height: 100%;
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
-#gameScreen.active {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "header"
-    "play"
-    "react"
-    "input";
-  gap: 8px;
-  align-content: stretch;
-  justify-content: stretch;
-  width: 100%;
-  max-width: 560px;
-  height: 100vh;
-  height: 100dvh;
-  min-height: 0;
-  margin: 0 auto;
-  padding:
-    max(8px, env(safe-area-inset-top))
-    max(6px, env(safe-area-inset-right))
-    env(safe-area-inset-bottom)
-    max(6px, env(safe-area-inset-left));
-  overflow: hidden;
-  overscroll-behavior: none;
-  animation: gameScreenIn 0.22s ease-out;
-}
-#gameScreen.active.exiting { animation: screenOut 0.25s ease-in forwards; }
-@keyframes gameScreenIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-#gameScreen .game-header { grid-area: header; }
-#gameScreen .game-play { grid-area: play; }
-#gameScreen .game-input-zone { grid-area: input; }
-#gameScreen #gameReactions { grid-area: react; }
 
 /* =========================================================================
    ACCESSIBILITY UTILITIES
@@ -551,58 +495,6 @@ h2 { font-family: var(--font-body); font-size: calc(15px * var(--text-scale)); f
 @keyframes countPulse {
   0% { transform: scale(1.5); }
   100% { transform: scale(1); }
-}
-
-/* =========================================================================
-   REACTIONS
-   ========================================================================= */
-.reactions-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-top: 10px;
-}
-.reaction-btn {
-  width: calc(40px * var(--touch-scale));
-  height: calc(40px * var(--touch-scale));
-  font-size: 20px;
-  line-height: 1;
-  background: var(--bg-panel);
-  border: 2px solid var(--text-medium);
-  border-radius: var(--radius-card);
-  cursor: pointer;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.reaction-btn:hover {
-  border-color: var(--neon-cyan);
-  background: var(--bg-panel-2);
-  transform: scale(1.06);
-}
-.reaction-btn:active { transform: scale(0.94); }
-
-/* Floating reaction animation */
-.floating-reaction {
-  position: fixed;
-  pointer-events: none;
-  z-index: 10001;
-  font-size: 26px;
-  animation: reactionFloat 1.5s ease-out forwards;
-  filter: drop-shadow(0 0 6px currentColor);
-}
-@keyframes reactionFloat {
-  0%   { opacity: 1; transform: translateY(0) scale(0.5) rotate(-10deg); }
-  15%  { opacity: 1; transform: translateY(-10px) scale(1.2) rotate(5deg); }
-  60%  { opacity: 0.8; transform: translateY(-60px) scale(1) rotate(0); }
-  100% { opacity: 0; transform: translateY(-120px) scale(0.6) rotate(10deg); }
 }
 
 /* =========================================================================
@@ -1087,22 +979,6 @@ h2 { font-family: var(--font-body); font-size: calc(15px * var(--text-scale)); f
   border: 2px solid rgba(77, 220, 255, 0.18);
   pointer-events: none;
 }
-/* `both` covers the delayed second tile with the 0% keyframe. Do NOT put a
-   base `opacity: 0` on nth-child(2): when the critical shake replaces this
-   animation, that base rule would make the second letter disappear. */
-.tile.bounce-in { animation: tileBounce 0.6s ease-out both; }
-.tile.bounce-in:nth-child(2) { animation-delay: 0.15s; }
-/* If we enter a round already in the critical window (e.g. reconnect),
-   skip the entrance bounce entirely. The parent shake still runs and both
-   letters are visible from the first frame. */
-#gameScreen.screen-critical .tile.bounce-in:not(.glow-burst) { animation: none; opacity: 1; }
-@keyframes tileBounce {
-  0%   { transform: scale(0.3) rotate(-15deg); opacity: 0; }
-  50%  { transform: scale(1.2) rotate(3deg);  opacity: 1; }
-  70%  { transform: scale(0.9); }
-  100% { transform: scale(1)   rotate(0);     opacity: 1; }
-}
-
 /* Flash on submit */
 .tile.glow-burst { animation: tileGlowBurst 0.6s ease-out forwards; }
 @keyframes tileGlowBurst {
@@ -1260,14 +1136,14 @@ h2 { font-family: var(--font-body); font-size: calc(15px * var(--text-scale)); f
   color: var(--text-medium);
 }
 
-/* Critical state — text + color + shake. Shake the tiles container, not the
-   individual tiles, so the entrance bounce (and its opacity) is never replaced. */
+/* Nudge the pair once at the critical threshold. Its container moves, while
+   the individual letters keep their entrance and stay fully opaque. */
 .timer-bar.critical .timer-progress { background: var(--neon-red); box-shadow: 0 0 16px var(--neon-red); }
-.screen-critical .tiles { animation: tileShake 0.4s ease-in-out infinite; }
+.screen-critical .tiles { animation: tileShake 0.9s ease-in-out 1; }
 @keyframes tileShake {
   0%, 100% { transform: translateX(0); }
-  25%      { transform: translateX(-4px); }
-  75%      { transform: translateX(4px); }
+  25%      { transform: translateX(-1px); }
+  70%      { transform: translateX(1px); }
 }
 
 /* Critical vignette — kept visible but tone-down. Disabled in comfort mode. */
@@ -1406,7 +1282,7 @@ body.timer-critical::before {
 #gameScreen .submissions-status { min-width: 0; }
 
 /* Submission chips stay on one scrollable row. This keeps the header height
-   fixed for 2-8 players, so the keyboard below never moves. */
+   fixed for 2-8 players, so the answer field below never moves. */
 #gameScreen .submissions-status {
   flex: 1 1 0;
   width: auto;
@@ -1438,490 +1314,6 @@ body.timer-critical::before {
   gap: 10px;
   width: 100%;
   min-height: 0;
-}
-
-/* =========================================================================
-   WORD ENTRY — visible display, on-screen keyboard, prominent submit
-   ========================================================================= */
-#gameScreen .game-input-zone {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-end;
-  gap: 7px;
-  width: 100%;
-  max-width: 100%;
-  min-height: 0;
-}
-
-.word-display {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 100%;
-  min-height: 52px;
-  padding: 8px 14px;
-  flex: 0 0 auto;
-  background: var(--bg-panel);
-  border: 2px solid var(--neon-cyan);
-  border-radius: var(--radius-card);
-  font-family: var(--font-mono);
-  font-size: clamp(16px, 4.8vw, 22px);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.1em;
-  color: var(--neon-green);
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: default;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.word-display-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.word-display.empty {
-  color: var(--text-dim);
-  font-family: var(--font-body);
-  font-size: calc(14px * var(--text-scale));
-  font-weight: 600;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-}
-.word-display:focus-visible {
-  border-color: var(--neon-green);
-  box-shadow: 0 0 0 3px rgba(92, 255, 58, 0.35);
-}
-.word-display.submitted { border-color: var(--neon-green); }
-.word-display.invalid {
-  border-color: var(--neon-red);
-  box-shadow: 0 0 0 3px rgba(255, 90, 90, 0.35);
-  animation: inputShake 0.4s ease-out;
-}
-.word-display.empty .word-caret,
-.word-display.submitted .word-caret { display: none; }
-
-.word-caret {
-  display: inline-block;
-  flex: 0 0 auto;
-  width: 2px;
-  height: 1.25em;
-  margin-left: 3px;
-  background: var(--neon-green);
-  box-shadow: 0 0 8px var(--neon-green);
-  animation: caretBlink 1s step-end infinite;
-}
-@keyframes caretBlink {
-  0%, 49%   { opacity: 1; }
-  50%, 100% { opacity: 0; }
-}
-@keyframes inputShake {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-6px); }
-  40%, 80% { transform: translateX(6px); }
-}
-
-/* Fixed-height feedback line: validation text never pushes the keyboard.
-   State classes are deliberately not `.error`/`.success`, which would inherit
-   the global `.error { display: none }` rule. */
-.word-feedback {
-  width: 100%;
-  max-width: 100%;
-  align-self: stretch;
-  height: 17px;
-  min-height: 17px;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-medium);
-  font-family: var(--font-body);
-  font-size: calc(12px * var(--text-scale));
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: 0.4px;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.word-feedback.feedback-error { color: var(--neon-red); }
-.word-feedback.feedback-success { color: var(--neon-green); }
-
-#gameScreen .game-keyboard {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  width: 100%;
-  margin: 0;
-  user-select: none;
-  -webkit-user-select: none;
-}
-#gameScreen .keyboard-row {
-  display: flex;
-  justify-content: center;
-  gap: 5px;
-  width: 100%;
-}
-#gameScreen .keyboard-row-2 { padding: 0 4.5%; }
-#gameScreen .keyboard-row-3 { padding: 0; }
-#gameScreen .word-key {
-  display: inline-flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 48px;
-  padding: 0;
-  background: var(--bg-panel);
-  border: 2px solid var(--text-medium);
-  border-radius: 8px;
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
-  color: var(--text-strong);
-  font-family: var(--font-mono);
-  font-size: clamp(14px, 3vw, 18px);
-  font-weight: 800;
-  line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.12s ease, border-color 0.12s ease, transform 0.06s ease;
-}
-#gameScreen .word-key:hover {
-  border-color: var(--neon-cyan);
-  background: var(--bg-panel-2);
-}
-#gameScreen .word-key:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
-}
-#gameScreen .word-key:disabled {
-  opacity: 0.45;
-  cursor: default;
-  transform: none;
-}
-#gameScreen .word-key-wide {
-  flex-grow: 1.7;
-  font-size: calc(18px * var(--text-scale));
-  letter-spacing: 0.3px;
-}
-#gameScreen .word-key-hyphen {
-  font-family: var(--font-body);
-  font-size: calc(18px * var(--text-scale));
-}
-
-#gameScreen .game-submit-btn {
-  width: 100%;
-  min-height: 48px;
-  flex: 0 0 auto;
-  letter-spacing: 2px;
-}
-
-/* Compact reactions: flex-shrink keeps all eight controls inside the game
-   surface down to narrow 280px screens. */
-#gameScreen #gameReactions {
-  align-items: center;
-  justify-content: center;
-  gap: clamp(3px, 1vw, 6px);
-  min-height: 0;
-  margin: 0;
-  flex-wrap: nowrap;
-}
-#gameScreen #gameReactions .reaction-btn {
-  flex: 0 1 36px;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  aspect-ratio: 1;
-  font-size: 18px;
-}
-
-/* Result reactions use the same single-row shrink so the 8th emoji never
-   orphans onto its own line on a 390px phone. */
-#resultScreen #resultReactions {
-  flex-wrap: nowrap;
-  gap: clamp(3px, 1vw, 6px);
-}
-#resultScreen #resultReactions .reaction-btn {
-  flex: 0 1 36px;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  aspect-ratio: 1;
-  font-size: 18px;
-}
-
-/* =========================================================================
-   ROUND BANNER (overlay text — keep pixel decorative)
-   ========================================================================= */
-.round-banner {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-family: var(--font-display);
-  font-size: 32px;
-  color: var(--neon-cyan);
-  text-shadow:
-    0 0 20px var(--neon-cyan),
-    0 0 40px var(--neon-cyan),
-    0 0 80px var(--neon-cyan);
-  pointer-events: none;
-  z-index: 9997;
-  text-align: center;
-  white-space: nowrap;
-  animation: roundBannerIn 1.2s ease-out forwards;
-}
-@keyframes roundBannerIn {
-  0%   { opacity: 0; transform: translate(-50%, -50%) scale(2); }
-  15%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  70%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
-}
-.round-banner.vs-banner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  font-size: 16px;
-  width: 90%;
-  max-width: 480px;
-}
-.vs-player { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-.vs-name {
-  font-family: var(--font-display);
-  letter-spacing: 2px;
-}
-.vs-avatar .avatar-icon { width: 32px; height: 32px; }
-
-/* =========================================================================
-   RESULT CARDS
-   ========================================================================= */
-.result-card {
-  background: var(--bg-panel);
-  border: 2px solid var(--text-medium);
-  border-radius: var(--radius-card);
-  padding: 16px;
-  margin: 6px 0;
-  width: 100%;
-  max-width: 400px;
-  animation: cardSlide 0.4s ease-out;
-}
-@keyframes cardSlide {
-  from { opacity: 0; transform: translateX(-20px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-.result-card.winner-card {
-  border-color: var(--neon-green);
-  border-width: 3px;
-  background: linear-gradient(135deg, var(--bg-panel) 0%, rgba(92, 255, 58, 0.10) 100%);
-}
-.result-card.winner-card .result-points {
-  color: var(--neon-green);
-}
-.result-card.winner-card .result-word { color: var(--neon-green); }
-
-.result-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.result-player {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-body);
-  font-size: calc(14px * var(--text-scale));
-  font-weight: 700;
-  color: var(--text-strong);
-  letter-spacing: 0.3px;
-}
-.result-player .winner-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-  color: var(--text-on-light);
-  background: var(--neon-green);
-  border-radius: 999px;
-}
-.result-points {
-  font-family: var(--font-mono);
-  font-size: calc(16px * var(--text-scale));
-  font-weight: 800;
-  color: var(--neon-green);
-  padding: 4px 10px;
-  border: 2px solid var(--neon-green);
-  border-radius: 999px;
-  background: rgba(92, 255, 58, 0.08);
-  white-space: nowrap;
-}
-
-.result-word {
-  font-family: var(--font-mono);
-  font-size: calc(20px * var(--text-scale));
-  color: var(--neon-cyan);
-  text-align: center;
-  padding: 8px 0;
-  letter-spacing: 3px;
-  font-weight: 700;
-  word-break: break-all;
-}
-.result-word.result-empty { color: var(--text-dim); font-style: italic; text-transform: none; letter-spacing: 0.5px; font-family: var(--font-body); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
-
-.result-meta {
-  font-family: var(--font-body);
-  font-size: calc(13px * var(--text-scale));
-  color: var(--text-medium);
-  text-align: center;
-  margin-top: 6px;
-}
-.result-meta .bonus {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 2px 8px;
-  font-weight: 800;
-  font-size: calc(11px * var(--text-scale));
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-  color: var(--text-on-light);
-  background: var(--neon-yellow);
-  border-radius: 999px;
-}
-
-/* =========================================================================
-   SCORES BAR CHART
-   ========================================================================= */
-.scores {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  max-width: 440px;
-  margin: 14px 0;
-  padding: 16px 14px;
-  background: var(--bg-panel-2);
-  border: 2px solid var(--text-medium);
-  border-radius: var(--radius-card);
-}
-.bar-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  transition: transform 0.2s ease;
-}
-.bar-row.round-winner .bar-name { font-weight: 800; }
-.bar-row.round-winner .bar-score {
-  font-weight: 800;
-  padding-left: 10px;
-  border-left: 2px solid currentColor;
-}
-.bar-player {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 110px;
-  flex-shrink: 0;
-  min-width: 0;
-}
-.bar-avatar { width: 20px; height: 20px; flex-shrink: 0; }
-.bar-avatar .avatar-icon { width: 100%; height: 100%; }
-.bar-name {
-  font-family: var(--font-body);
-  font-size: calc(13px * var(--text-scale));
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  color: var(--text-strong);
-}
-.bar-track {
-  flex: 1;
-  height: 26px;
-  background: var(--bg-dark);
-  border: 2px solid var(--text-medium);
-  border-radius: 999px;
-  position: relative;
-  overflow: hidden;
-}
-.bar-fill {
-  height: 100%;
-  transition: width 0.8s cubic-bezier(0.22, 0.61, 0.36, 1);
-  position: relative;
-  min-width: 0;
-  border-radius: inherit;
-}
-.bar-score {
-  font-family: var(--font-mono);
-  font-size: calc(15px * var(--text-scale));
-  font-weight: 800;
-  width: 60px;
-  text-align: right;
-  flex-shrink: 0;
-  letter-spacing: 0.5px;
-  color: var(--text-strong);
-}
-.bar-score.you-score { color: var(--neon-green); }
-.bar-score.opp-score { color: var(--neon-magenta); }
-.bar-fill.you-bar {
-  background: linear-gradient(90deg, var(--neon-green), #1c6e15);
-}
-.bar-fill.opp-bar {
-  background: linear-gradient(90deg, var(--neon-magenta), #8a1a6a);
-}
-
-.score-value {
-  font-family: var(--font-mono);
-  font-size: calc(24px * var(--text-scale));
-  font-weight: 800;
-  color: var(--neon-green);
-}
-.score-label {
-  font-family: var(--font-body);
-  font-size: calc(11px * var(--text-scale));
-  font-weight: 700;
-  color: var(--text-medium);
-  margin-top: 4px;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
-
-/* =========================================================================
-   EXAMPLES
-   ========================================================================= */
-.examples-container {
-  padding: 14px 14px;
-  background: var(--bg-panel);
-  border: 2px solid var(--text-medium);
-  border-radius: var(--radius-card);
-  text-align: center;
-  width: 100%;
-  max-width: 400px;
-  margin-top: 8px;
-}
-.examples-label {
-  display: block;
-  font-family: var(--font-body);
-  font-size: calc(12px * var(--text-scale));
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: var(--text-medium);
-  margin-bottom: 10px;
-}
-.examples-words {
-  font-family: var(--font-mono);
-  font-size: calc(14px * var(--text-scale));
-  font-weight: 600;
-  color: var(--neon-green);
-  line-height: 1.7;
-  word-break: break-word;
 }
 
 /* =========================================================================
@@ -2185,17 +1577,26 @@ body.timer-critical::before {
   animation: bannerSlideIn 0.3s ease-out;
 }
 
-/* The full result/end banner stays a global fixed alert, but it must not sit
-   over the active guessing viewport if a screen transition leaves it mounted.
-   It is mounted throughout so a result/end transition reveals it without
-   needing another socket event. */
-#disconnectBanner { display: none; }
-html:has(#resultScreen.active) #disconnectBanner,
-html:has(#endScreen.active) #disconnectBanner { display: block; }
-html:has(#gameScreen.active) #disconnectBanner { display: none; }
+/* The full status participates in the recap layout rather than obscuring it. */
+#disconnectBanner {
+  position: static;
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid #ff9f98;
+  border-radius: 6px;
+  background: #392936;
+  color: #ffd2cd;
+  font-size: calc(13px * var(--text-scale));
+  line-height: 1.25;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+  animation: none;
+}
 
 /* Active-game disconnect notice: occupies the existing HUD status row, keeps
-   its height, and never floats over letters or the keyboard. The full name
+   its height, and never floats over letters or the answer field. The full name
    list remains available to assistive tech. */
 #gameScreen.has-disconnect-notice .submissions-status { display: none; }
 #gameDisconnectNotice {
@@ -2451,103 +1852,6 @@ html:has(#gameScreen.active) #disconnectBanner { display: none; }
   letter-spacing: 4px;
 }
 
-.tutorial-typewriter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 10px 0 4px;
-  font-family: var(--font-display);
-  font-size: 22px;
-  min-height: 36px;
-}
-.type-letter {
-  color: var(--text-strong);
-  opacity: 0;
-  display: inline-block;
-  animation: typewriterReveal 5.6s ease-in-out infinite;
-  animation-delay: calc(var(--i) * 0.35s);
-}
-.type-letter.type-start { color: var(--neon-cyan); }
-.type-letter.type-end   { color: var(--neon-magenta); }
-.type-cursor {
-  display: inline-block;
-  width: 4px;
-  height: 22px;
-  background: var(--neon-green);
-  margin-left: 2px;
-  animation: cursorBlink 0.6s steps(2) infinite, cursorWalk 5.6s ease-in-out infinite;
-}
-@keyframes typewriterReveal {
-  0%        { opacity: 0; }
-  4%        { opacity: 1; }
-  50%       { opacity: 1; }
-  56%, 100% { opacity: 0; }
-}
-@keyframes cursorBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes cursorWalk {
-  0%, 8%    { transform: translateX(-130px); }
-  9%, 14%   { transform: translateX(-104px); }
-  15%, 20%  { transform: translateX(-78px); }
-  21%, 26%  { transform: translateX(-52px); }
-  27%, 32%  { transform: translateX(-26px); }
-  33%, 50%  { transform: translateX(0); }
-  56%, 100% { transform: translateX(-130px); opacity: 0; }
-}
-
-.tutorial-score {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 8px;
-  padding: 8px 0;
-}
-.score-pts {
-  font-family: var(--font-display);
-  font-size: 22px;
-  color: var(--neon-green);
-}
-.score-pts-label {
-  font-family: var(--font-body);
-  font-size: calc(13px * var(--text-scale));
-  font-weight: 700;
-  color: var(--neon-green);
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-}
-.score-plus  { font-family: var(--font-display); font-size: 18px; color: var(--text-medium); margin: 0 4px; }
-.score-bonus { font-family: var(--font-display); font-size: 18px; color: var(--neon-yellow); }
-.score-bolt  { font-size: 20px; }
-
-.tutorial-countdown {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 8px 0;
-  height: 50px;
-  position: relative;
-}
-.countdown-num {
-  font-family: var(--font-display);
-  font-size: 20px;
-  color: var(--neon-orange);
-  opacity: 0;
-  transform: scale(0.6);
-  animation: countdownTick 4.4s ease-in-out infinite;
-  animation-delay: calc(var(--i) * 0.7s);
-  display: inline-block;
-}
-.countdown-num.countdown-go { color: var(--neon-green); }
-@keyframes countdownTick {
-  0%        { opacity: 0; transform: scale(0.6); }
-  10%       { opacity: 1; transform: scale(1.25); }
-  18%       { opacity: 1; transform: scale(1); }
-  38%       { opacity: 1; transform: scale(1); }
-  46%       { opacity: 0; transform: scale(0.8); }
-  100%      { opacity: 0; transform: scale(0.6); }
-}
-
 .tutorial-got-it { display: block; margin: 8px auto 0; min-width: 200px; }
 
 /* =========================================================================
@@ -2794,52 +2098,6 @@ html:has(#gameScreen.active) #disconnectBanner { display: none; }
 }
 
 /* =========================================================================
-   AUTO-ADVANCE INDICATOR (results)
-   ========================================================================= */
-.auto-advance-indicator {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin: 14px 0 6px;
-  width: 100%;
-  max-width: 360px;
-  animation: autoAdvanceIn 0.4s ease-out;
-}
-@keyframes autoAdvanceIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.auto-advance-label {
-  font-family: var(--font-body);
-  font-size: calc(12px * var(--text-scale));
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: var(--neon-cyan);
-}
-.auto-advance-bar {
-  width: 100%;
-  height: 8px;
-  background: var(--bg-dark);
-  border: 2px solid var(--neon-cyan);
-  border-radius: 999px;
-  overflow: hidden;
-  position: relative;
-}
-.auto-advance-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--neon-green), var(--neon-cyan));
-  width: 100%;
-  transform-origin: right center;
-  animation: autoAdvanceDrain 5s linear forwards;
-}
-@keyframes autoAdvanceDrain {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0); }
-}
-
-/* =========================================================================
    CHALLENGE SYSTEM
    ========================================================================= */
 .challenge-btn {
@@ -3014,7 +2272,6 @@ html:has(#gameScreen.active) #disconnectBanner { display: none; }
   .game-header-info { flex-direction: row; justify-content: space-between; align-items: center; }
   .submissions-status { justify-content: flex-start; }
 
-  .result-card { padding: 14px; max-width: 320px; }
 
   .bar-player { width: 90px; }
   .bar-name   { font-size: calc(12px * var(--text-scale)); }
@@ -3031,10 +2288,7 @@ html:has(#gameScreen.active) #disconnectBanner { display: none; }
 
   .btn-row .arcade-btn { min-width: 140px; padding: 14px 14px; font-size: calc(14px * var(--text-scale)); }
 
-  .examples-words { font-size: calc(13px * var(--text-scale)); }
-  .examples-container { max-width: 320px; }
 
-  .reaction-btn { width: calc(36px * var(--touch-scale)); height: calc(36px * var(--touch-scale)); font-size: 18px; }
 
   .category-toggles-row { grid-template-columns: 1fr; }
   .category-toggles { padding: 14px 12px; }
@@ -3055,256 +2309,6 @@ html:has(#gameScreen.active) #disconnectBanner { display: none; }
   .bar-player { width: 64px; }
   .winner-text { font-size: calc(16px * var(--text-scale)); }
   .winner-text.win { font-size: calc(18px * var(--text-scale)); }
-}
-
-/* =========================================================================
-   GAME RESPONSIVE — compact portrait, short portrait, short landscape
-   ========================================================================= */
-
-/* Narrow portrait phones (320-390px) generally fit the full-size HUD. */
-@media (max-width: 480px) {
-  #gameScreen .game-header { gap: 6px; }
-  #gameScreen .submissions-status {
-    flex: 0 0 32px;
-    width: 100%;
-    height: 32px;
-    max-height: 32px;
-  }
-  #gameScreen .game-play { gap: 7px; }
-  #gameScreen .tiles { gap: 12px; }
-  #gameScreen .score-hint { padding: 5px 8px; }
-  #gameScreen .score-hint-row,
-  #gameScreen .score-hint-opponent { height: 16px; }
-}
-
-/* Compact portrait: iPhone SE / 360-class phones. Still all controls visible. */
-@media (orientation: portrait) and (max-height: 700px) {
-  #gameScreen.active {
-    gap: 7px;
-    padding-top: max(6px, env(safe-area-inset-top));
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  #gameScreen .game-header { gap: 5px; }
-  #gameScreen .round-info { padding: 6px 8px; font-size: calc(13px * var(--text-scale)); }
-  #gameScreen .round-info strong { font-size: calc(15px * var(--text-scale)); }
-  #gameScreen .room-code-chip { padding: 4px 8px; font-size: calc(11px * var(--text-scale)); }
-  #gameScreen .submissions-status { flex-basis: 32px; height: 32px; max-height: 32px; }
-  #gameScreen .submission-item { padding: 4px 8px; font-size: calc(11px * var(--text-scale)); }
-
-  #gameScreen .game-play { gap: 7px; }
-  #gameScreen .tiles { gap: 12px; }
-  #gameScreen .tile {
-    width: calc(70px * var(--tile-scale));
-    height: calc(70px * var(--tile-scale));
-    font-size: calc(32px * var(--tile-scale));
-  }
-  #gameScreen .score-hint { padding: 4px 8px; font-size: calc(12px * var(--text-scale)); }
-  #gameScreen .score-hint-row strong { font-size: calc(14px * var(--text-scale)); }
-  #gameScreen .score-hint-row,
-  #gameScreen .score-hint-opponent { height: 15px; }
-  #gameScreen .score-hint-opp-score { font-size: calc(13px * var(--text-scale)); }
-  #gameScreen .score-hint-divider { height: 18px; }
-  #gameScreen .timer { gap: 0; }
-  #gameScreen .timer-bar { height: 9px; }
-  #gameScreen .timer-display { font-size: 28px; }
-  #gameScreen .timer-text-label { font-size: calc(9px * var(--text-scale)); }
-
-  #gameScreen .game-input-zone { gap: 5px; }
-  #gameScreen .word-display {
-    min-height: 44px;
-    padding: 6px 10px;
-    font-size: clamp(15px, 4.6vw, 19px);
-  }
-  #gameScreen .word-display.empty { font-size: calc(12px * var(--text-scale)); }
-  #gameScreen .word-feedback { height: 15px; min-height: 15px; font-size: calc(11px * var(--text-scale)); }
-  #gameScreen .game-keyboard { gap: 4px; }
-  #gameScreen .keyboard-row { gap: 4px; }
-  #gameScreen .keyboard-row-2 { padding: 0 4%; }
-  #gameScreen .word-key { height: 38px; }
-  #gameScreen .word-key-wide { font-size: calc(10px * var(--text-scale)); }
-  #gameScreen .game-submit-btn { min-height: 42px; }
-  #gameScreen #gameReactions .reaction-btn { flex-basis: 34px; font-size: 16px; }
-}
-
-/* Very short portrait (320x480 class): keep every control visible, including
-   the feedback line. Timer caption is the only thing removed. */
-@media (orientation: portrait) and (max-height: 520px) {
-  #gameScreen.active {
-    gap: 4px;
-    padding:
-      max(4px, env(safe-area-inset-top))
-      max(6px, env(safe-area-inset-right))
-      env(safe-area-inset-bottom)
-      max(6px, env(safe-area-inset-left));
-  }
-  #gameScreen .game-header { gap: 4px; }
-  #gameScreen .round-info { padding: 4px 6px; font-size: calc(12px * var(--text-scale)); }
-  #gameScreen .round-info strong { font-size: calc(13px * var(--text-scale)); }
-  #gameScreen .room-code-chip { padding: 3px 6px; font-size: calc(10px * var(--text-scale)); }
-  #gameScreen .submissions-status { flex-basis: 30px; height: 30px; max-height: 30px; }
-
-  #gameScreen .game-play { gap: 5px; }
-  #gameScreen .tile {
-    width: calc(56px * var(--tile-scale));
-    height: calc(56px * var(--tile-scale));
-    font-size: calc(26px * var(--tile-scale));
-  }
-  #gameScreen .tiles { gap: 10px; }
-  #gameScreen .score-hint { padding: 3px 6px; font-size: calc(11px * var(--text-scale)); }
-  #gameScreen .score-hint-row strong { font-size: calc(13px * var(--text-scale)); }
-  #gameScreen .score-hint-row,
-  #gameScreen .score-hint-opponent { height: 14px; }
-  #gameScreen .score-hint-opp-score { font-size: calc(12px * var(--text-scale)); }
-  #gameScreen .score-hint-divider { height: 15px; }
-  #gameScreen .timer-bar { height: 7px; }
-  #gameScreen .timer-display { font-size: 23px; }
-  #gameScreen .timer-text-label { display: none; }
-
-  #gameScreen .game-input-zone { gap: 4px; }
-  #gameScreen .word-display { min-height: 36px; padding: 4px 8px; font-size: 15px; }
-  #gameScreen .word-display.empty { font-size: calc(11px * var(--text-scale)); }
-  #gameScreen .word-feedback { height: 14px; min-height: 14px; font-size: calc(10px * var(--text-scale)); }
-  #gameScreen .game-keyboard { gap: 3px; }
-  #gameScreen .keyboard-row { gap: 3px; }
-  #gameScreen .keyboard-row-2 { padding: 0 3%; }
-  #gameScreen .word-key { height: 33px; font-size: calc(11px * var(--text-scale)); }
-  #gameScreen .word-key-wide { font-size: calc(9px * var(--text-scale)); }
-  #gameScreen .word-key-hyphen { font-size: calc(12px * var(--text-scale)); }
-  #gameScreen .game-submit-btn { min-height: 34px; padding: 8px 12px; font-size: calc(13px * var(--text-scale)); }
-  #gameScreen #gameReactions .reaction-btn { flex-basis: 26px; font-size: 14px; }
-  #gameScreen #gameReactions { gap: 4px; }
-}
-
-/* Short landscape: one native-like stack. The answer/timer band is arranged
-   horizontally so the global bottom-up order (keyboard -> submit -> reactions
-   -> content) still holds without scrolling or clipping. */
-@media (orientation: landscape) and (max-height: 520px) {
-  #gameScreen.active {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "header"
-      "play"
-      "react"
-      "input";
-    gap: 4px;
-    max-width: 680px;
-    padding:
-      max(4px, env(safe-area-inset-top))
-      max(10px, env(safe-area-inset-right))
-      env(safe-area-inset-bottom)
-      max(10px, env(safe-area-inset-left));
-  }
-  #gameScreen .game-header { gap: 8px; align-items: center; }
-  #gameScreen .submissions-status { max-height: 30px; }
-
-  #gameScreen .game-play {
-    display: grid;
-    grid-template-columns: minmax(96px, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
-    grid-template-areas:
-      "score score score"
-      "tiles timer word"
-      "tiles feedback feedback";
-    align-content: center;
-    align-items: center;
-    gap: 2px 8px;
-    min-height: 0;
-  }
-  #gameScreen .tiles { grid-area: tiles; gap: 8px; margin: 0; align-self: center; }
-  #gameScreen .tile {
-    width: clamp(46px, 14vh, 60px);
-    height: clamp(46px, 14vh, 60px);
-    border-width: 3px;
-    font-size: calc(26px * var(--tile-scale));
-  }
-  #gameScreen .score-hint {
-    grid-area: score;
-    align-self: end;
-    max-width: 100%;
-    padding: 2px 6px;
-    font-size: calc(11px * var(--text-scale));
-    gap: 2px 4px;
-  }
-  #gameScreen .score-hint-row,
-  #gameScreen .score-hint-opponent { gap: 2px; height: 13px; }
-  #gameScreen .score-hint-row strong { font-size: calc(12px * var(--text-scale)); }
-  #gameScreen .score-hint-opp-score { padding-left: 2px; font-size: calc(11px * var(--text-scale)); }
-  #gameScreen .dot { width: 8px; height: 8px; }
-  #gameScreen .timer {
-    grid-area: timer;
-    align-self: center;
-    max-width: none;
-    gap: 0;
-  }
-  #gameScreen .timer-bar { height: 6px; }
-  #gameScreen .timer-display { font-size: 20px; }
-  #gameScreen .timer-text-label { display: none; }
-
-  #gameScreen .word-display {
-    grid-area: word;
-    align-self: center;
-    min-height: 30px;
-    padding: 2px 8px;
-    font-size: clamp(12px, 2.6vw, 17px);
-  }
-  #gameScreen .word-display.empty { font-size: calc(10px * var(--text-scale)); letter-spacing: 1px; }
-  #gameScreen .word-feedback {
-    grid-area: feedback;
-    align-self: start;
-    height: 12px;
-    min-height: 12px;
-    font-size: calc(9px * var(--text-scale));
-  }
-
-  #gameScreen .game-input-zone { justify-content: flex-end; height: 100%; gap: 4px; }
-  #gameScreen .game-keyboard { gap: 4px; }
-  #gameScreen .keyboard-row { gap: 4px; }
-  #gameScreen .word-key {
-    height: clamp(28px, 8.5vh, 36px);
-    font-size: calc(12px * var(--text-scale));
-    border-radius: 6px;
-  }
-  #gameScreen .word-key-wide { font-size: calc(15px * var(--text-scale)); }
-  #gameScreen .word-key-hyphen { font-size: calc(15px * var(--text-scale)); }
-  #gameScreen .game-submit-btn {
-    min-height: clamp(30px, 9vh, 38px);
-    padding: 6px 12px;
-    font-size: calc(12px * var(--text-scale));
-  }
-  #gameScreen #gameReactions { gap: 4px; }
-  #gameScreen #gameReactions .reaction-btn { flex-basis: 26px; font-size: 13px; }
-}
-
-/* Extra-short landscape also survives notched safe-area padding. */
-@media (orientation: landscape) and (max-height: 340px) {
-  #gameScreen.active { gap: 3px; }
-  #gameScreen .tile {
-    width: calc(46px * var(--tile-scale));
-    height: calc(46px * var(--tile-scale));
-    font-size: calc(23px * var(--tile-scale));
-  }
-  #gameScreen .score-hint { padding: 1px 5px; }
-  #gameScreen .score-hint-row,
-  #gameScreen .score-hint-opponent { height: 12px; }
-  #gameScreen .word-display { min-height: 28px; }
-  #gameScreen .word-key { height: 28px; }
-  #gameScreen .game-submit-btn { min-height: 30px; }
-  #gameScreen #gameReactions .reaction-btn { flex-basis: 24px; font-size: 12px; }
-}
-
-/* Comfort Mode needs a little extra compact spacing on short portrait phones.
-   Labels stay enlarged; only the gaps shrink. */
-@media (orientation: portrait) and (max-height: 700px) {
-  body.comfort-mode #gameScreen.active { gap: 5px; }
-  body.comfort-mode #gameScreen .game-play { gap: 4px; }
-  body.comfort-mode #gameScreen .game-input-zone { gap: 4px; }
-  body.comfort-mode #gameScreen .tile {
-    width: calc(66px * var(--tile-scale));
-    height: calc(66px * var(--tile-scale));
-    font-size: calc(30px * var(--tile-scale));
-  }
-  body.comfort-mode #gameScreen .score-hint { padding: 4px 8px; }
-  body.comfort-mode #gameScreen .timer-display { font-size: 26px; }
 }
 
 /* =========================================================================
@@ -3329,14 +2333,13 @@ html:has(#gameScreen.active) #disconnectBanner { display: none; }
   transition-duration: 0.01s !important;
 }
 
-/* Explicitly stop infinite looping attention-seekers so they never repeat */
+/* Disable attention cues and tile entrance motion outright in Comfort Mode. */
 .comfort-mode .pulsing,
 .comfort-mode .timer-display.warning,
+.comfort-mode .tile.bounce-in,
 .comfort-mode .screen-critical .tiles {
   animation: none !important;
 }
-.comfort-mode .tile.bounce-in:nth-child(2) { animation-delay: 0s !important; }
-.comfort-mode .word-caret { animation: none !important; opacity: 1; }
 
 /* Remove decorative overlays/glows that sit on <body> itself.
    (.comfort-mode lives ON body, so these must be body.comfort-mode selectors,
@@ -3358,52 +2361,6 @@ body.comfort-mode.timer-critical::before { display: none; }
   box-shadow: 0 0 0 1px rgba(0,0,0,0.4) !important;
 }
 
-/* Very short Comfort Mode portrait with large safe-area insets: keep the
-   entire HUD usable without letting the play content overflow its grid row. */
-@media (orientation: portrait) and (max-height: 600px) {
-  body.comfort-mode #gameScreen.active { gap: 3px; }
-  body.comfort-mode #gameScreen .game-header { gap: 3px; }
-  body.comfort-mode #gameScreen .round-info {
-    padding: 2px 6px;
-    gap: 6px;
-    font-size: 13px;
-  }
-  body.comfort-mode #gameScreen .round-info strong { font-size: 14px; }
-  body.comfort-mode #gameScreen .room-code-chip { padding: 2px 5px; font-size: 10px; }
-  body.comfort-mode #gameDisconnectNotice {
-    height: 24px;
-    min-height: 24px;
-    max-height: 24px;
-    padding: 1px 6px;
-    gap: 4px;
-    font-size: 10px;
-  }
-  body.comfort-mode #gameDisconnectNotice .disconnect-banner-icon {
-    width: 14px;
-    height: 14px;
-    font-size: 10px;
-  }
-  body.comfort-mode #gameScreen .game-play { gap: 2px; }
-  body.comfort-mode #gameScreen .game-input-zone { gap: 3px; }
-  body.comfort-mode #gameScreen .word-display {
-    min-height: 36px;
-    padding: 4px 8px;
-    font-size: 15px;
-  }
-  body.comfort-mode #gameScreen .word-feedback { height: 13px; min-height: 13px; font-size: 10px; }
-  body.comfort-mode #gameScreen .game-keyboard { gap: 3px; }
-  body.comfort-mode #gameScreen .keyboard-row { gap: 3px; }
-  body.comfort-mode #gameScreen .word-key { height: 34px; }
-  body.comfort-mode #gameScreen .word-key-wide { font-size: 9px; }
-  body.comfort-mode #gameScreen .game-submit-btn {
-    min-height: 40px;
-    padding: 6px 10px;
-    font-size: 13px;
-  }
-  body.comfort-mode #gameScreen #gameReactions { gap: 4px; }
-  body.comfort-mode #gameScreen #gameReactions .reaction-btn { flex-basis: 28px; font-size: 14px; }
-}
-
 /* =========================================================================
    prefers-reduced-motion — strip decorative motion, keep state changes
    ========================================================================= */
@@ -3419,10 +2376,9 @@ body.comfort-mode.timer-critical::before { display: none; }
   .pulsing,
   .timer-display.warning,
   .arcade-title,
+  .tile.bounce-in,
   .screen-critical .tiles,
   .ready-badge.ready-on { animation: none !important; }
-  .tile.bounce-in:nth-child(2) { animation-delay: 0s !important; }
-  .word-caret { animation: none !important; opacity: 1; }
 }
 
 /* =========================================================================
@@ -3442,11 +2398,7 @@ body.comfort-mode.timer-critical::before { display: none; }
     border: 3px solid #ffffff;
   }
   .arcade-input,
-  #gameScreen .word-display {
-    border: 2px solid #ffffff;
-    background: #000000;
-  }
-  #gameScreen .word-key {
+  #wordInput {
     border: 2px solid #ffffff;
     background: #000000;
   }
@@ -3454,4 +2406,523 @@ body.comfort-mode.timer-critical::before { display: none; }
     border-color: var(--neon-cyan);
     background: #000000;
   }
+}
+
+/* Mobile play surface: a scoreboard above a single native writing field. */
+:root {
+  --phase-ground: #0d111c;
+  --phase-panel: #171e2d;
+  --phase-line: #3a455e;
+  --phase-ink: #f1f3ee;
+  --phase-muted: #b7c3d2;
+  --phase-accent: #c9f381;
+  --phase-ice: #a7def2;
+  --font-headline: "Trebuchet MS", system-ui, sans-serif;
+}
+
+html:has(#gameScreen.active, #resultScreen.active),
+body[data-screen="gameScreen"],
+body[data-screen="resultScreen"] {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#gameScreen.active,
+#resultScreen.active,
+#gameScreen.priming-word {
+  position: fixed;
+  z-index: 1;
+  top: var(--phase-view-top, 0px);
+  left: var(--phase-view-left, 0px);
+  width: var(--phase-view-width, 100%);
+  height: var(--phase-view-height, 100vh);
+  height: var(--phase-view-height, 100dvh);
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  align-content: start;
+  justify-content: stretch;
+  gap: 12px;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right), calc((100% - 36rem) / 2))
+    max(14px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left), calc((100% - 36rem) / 2));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+  animation: none;
+  background:
+    radial-gradient(ellipse at 50% 5%, #222840 0%, transparent 65%) no-repeat,
+    var(--phase-ground);
+  color: var(--phase-ink);
+}
+
+#gameScreen.active {
+  grid-template-rows: repeat(3, min-content);
+  align-content: center;
+  align-content: safe center;
+  gap: clamp(9px, 2.1vh, 22px);
+}
+
+#gameScreen .game-header {
+  flex-direction: row;
+  align-items: center;
+}
+#gameScreen .game-header-info { flex: 1 0 auto; gap: 7px; }
+#gameScreen .round-info,
+#gameScreen .room-code-chip {
+  border: 1px solid var(--phase-line);
+  background: var(--phase-panel);
+  color: var(--phase-muted);
+  box-shadow: none;
+  padding: 4px 7px;
+  font-size: calc(12px * var(--text-scale));
+}
+#gameScreen .round-info strong {
+  color: var(--phase-ink);
+  font-size: calc(14px * var(--text-scale));
+}
+#gameScreen .submissions-status:empty { display: none; }
+#gameScreen .submission-item { border-width: 1px; box-shadow: none; }
+#gameScreen.has-disconnect-notice .game-header { flex-wrap: wrap; }
+#gameScreen #gameDisconnectNotice {
+  flex: 0 0 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 30px;
+  max-height: none;
+  padding: 2px 7px;
+  font-size: calc(11px * var(--text-scale));
+  line-height: 1.2;
+}
+#gameScreen #gameDisconnectNotice .game-disconnect-summary { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+#gameScreen #gameDisconnectNotice .disconnect-summary-wait { display: inline; }
+
+#gameScreen .game-play {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: min-content;
+  min-height: min-content;
+  gap: 10px;
+  justify-items: center;
+}
+#gameScreen .tiles { gap: clamp(8px, 4vw, 22px); margin: 0; align-items: end; }
+.letter-plate { display: grid; justify-items: center; gap: 4px; }
+.letter-plate > span,
+.section-kicker {
+  color: var(--phase-muted);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+.letter-bridge {
+  align-self: center;
+  margin-top: 14px;
+  color: var(--phase-muted);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+#gameScreen .tile {
+  width: calc(clamp(68px, 17vw, 106px) * var(--tile-scale));
+  height: calc(clamp(68px, 17vw, 106px) * var(--tile-scale));
+  border: 1px solid #789eac;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #304150, #1b2434 78%);
+  color: var(--phase-ice);
+  font-size: calc(clamp(30px, 8vw, 52px) * var(--tile-scale));
+  text-shadow: none;
+  box-shadow: 0 6px 0 #101724, 0 12px 22px #080b1657;
+}
+#gameScreen #tile2 { color: var(--phase-accent); }
+#gameScreen .tile::after { inset: 5px; border: 1px solid #acc9d331; border-radius: 7px; }
+#gameScreen .tile.bounce-in { animation: letterEnter 170ms ease-out; }
+@keyframes letterEnter {
+  from { transform: translateY(4px); }
+  to { transform: translateY(0); }
+}
+#gameScreen .score-hint,
+#gameScreen .timer {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+#gameScreen .score-hint {
+  background: transparent;
+  border: 0;
+  padding: 3px 5px;
+}
+.score-hint-peers { display: contents; }
+#gameScreen .score-hint-me { min-width: min-content; flex-shrink: 0; overflow: visible; }
+#scoreHintYou { flex-shrink: 0; }
+#gameScreen.solo-mode .score-hint-row {
+  flex: 0 1 auto;
+  gap: 3px;
+  overflow: visible;
+}
+#gameScreen.solo-mode .score-hint .dot { width: 7px; height: 7px; }
+#gameScreen.solo-mode .score-hint strong { padding: 0; }
+#gameScreen .timer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 7px;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid var(--phase-line);
+  border-radius: 8px;
+  background: var(--phase-panel);
+}
+#gameScreen .timer-bar { grid-column: 1 / -1; grid-row: 2; height: 4px; border: 0; background: #414e65; }
+#gameScreen .timer-progress { background: var(--phase-accent); }
+#gameScreen .timer-bar.critical .timer-progress { background: #ff877e; }
+#gameScreen .timer-display {
+  font: 800 calc(21px * var(--text-scale))/1 var(--font-mono);
+  color: var(--phase-ink);
+  text-shadow: none;
+  letter-spacing: 0;
+}
+#gameScreen .timer-display.warning { color: #ff9f98; animation: none; }
+#gameScreen .timer-text-label { color: var(--phase-muted); font-size: calc(12px * var(--text-scale)); letter-spacing: 0; text-transform: none; }
+body.timer-critical::before { display: none; }
+
+#wordForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  min-height: min-content;
+}
+#wordForm .form-label { margin: 0; color: var(--phase-ink); }
+.word-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(48px * var(--touch-scale));
+  padding: 6px 10px;
+  border: 1px solid #8192ab;
+  border-radius: 8px;
+  background: #101522;
+  color: var(--phase-ink);
+  caret-color: var(--phase-accent);
+  font: 700 clamp(16px, 5.1vw, 22px)/1.2 var(--font-mono);
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+.word-input::placeholder {
+  color: var(--phase-muted);
+  font: 550 calc(16px * var(--text-scale)) var(--font-body);
+  text-transform: none;
+  opacity: 1;
+}
+.word-input:focus {
+  border-color: var(--phase-accent);
+  outline: 2px solid var(--phase-accent);
+  outline-offset: 1px;
+}
+.word-input[aria-invalid="true"] { border-color: #ff9f98; }
+.word-input:disabled { opacity: 1; -webkit-text-fill-color: var(--phase-muted); color: var(--phase-muted); }
+.word-feedback {
+  min-height: 1.35em;
+  color: var(--phase-muted);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.word-feedback.feedback-error { color: #ff9f98; }
+.word-feedback.feedback-success { color: var(--phase-accent); }
+#wordForm .game-submit-btn {
+  min-height: calc(44px * var(--touch-scale));
+  padding: 8px 10px;
+  background: var(--phase-accent);
+  color: #1b2914;
+  border: 1px solid #d4fba1;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 #56703a;
+  font-size: calc(15px * var(--text-scale));
+  letter-spacing: 0.06em;
+}
+#wordForm .game-submit-btn:disabled { opacity: 1; background: #303a48; color: var(--phase-muted); border-color: #566379; box-shadow: none; }
+#gameScreen.priming-word:not(.active) { z-index: 10; align-content: center; }
+#gameScreen.priming-word:not(.active) > :not(#wordForm),
+#gameScreen.priming-word:not(.active) #submitWordBtn { display: none; }
+
+/* Compact height also covers portrait with a visible OS keyboard. A narrower
+   two-column HUD keeps entry in reach without sacrificing the text field. */
+#gameScreen.short-viewport.active { gap: 7px; }
+#gameScreen.short-viewport .game-play {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: min-content min-content;
+  column-gap: 8px;
+  row-gap: 5px;
+}
+#gameScreen.short-viewport .tiles { grid-row: span 2; align-self: center; gap: 5px; }
+#gameScreen.short-viewport .tile {
+  width: calc(49px * var(--tile-scale));
+  height: calc(49px * var(--tile-scale));
+  font-size: calc(24px * var(--tile-scale));
+}
+#gameScreen.short-viewport .letter-plate > span { font-size: calc(10px * var(--text-scale)); letter-spacing: 0; }
+#gameScreen.short-viewport .letter-bridge { font-size: 10px; }
+#gameScreen.short-viewport .score-hint-opponent { flex-basis: calc(50% - 6px); }
+#gameScreen.short-viewport .score-hint-opp-name { font-size: calc(11px * var(--text-scale)); }
+#gameScreen.short-viewport .score-hint-opp-score { padding-left: 0; }
+@media (max-width: 559px) {
+  #gameScreen.short-viewport.active {
+    padding-block: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+  }
+  #gameScreen.short-viewport .word-feedback:empty { display: none; }
+}
+@media (max-width: 719px) {
+  #gameScreen.short-viewport:not(.solo-mode) .score-hint {
+    display: grid;
+    justify-content: stretch;
+    justify-items: start;
+    gap: 2px;
+    padding: 0 2px;
+  }
+  #gameScreen.short-viewport .score-hint-peers {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 1px 2px 3px;
+    overflow: auto hidden;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #778aa3 var(--phase-ground);
+  }
+  #gameScreen.short-viewport .score-hint-peers:focus-visible { outline-offset: -2px; }
+  #gameScreen.short-viewport .score-hint-opponent { flex: 0 0 94px; }
+}
+
+/* Round recap: running-total bars, your outcome, and the full field. */
+#resultScreen.active {
+  grid-template-rows: auto auto auto;
+  gap: 16px;
+  padding-block: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-bottom));
+  padding-inline: max(16px, env(safe-area-inset-left), calc((100% - 36rem) / 2)) max(16px, env(safe-area-inset-right), calc((100% - 36rem) / 2));
+}
+.result-heading { display: grid; gap: 5px 10px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#resultScreen .arcade-title,
+#endScreen .arcade-title,
+#lobbyScreen .arcade-title,
+#roomLobbyScreen .arcade-title {
+  font: 850 calc(clamp(25px, 7vw, 38px) * var(--text-scale))/1.03 var(--font-headline);
+  color: var(--phase-ink);
+  text-align: left;
+  text-shadow: none;
+  letter-spacing: -0.045em;
+  animation: none;
+  margin: 0;
+}
+.auto-advance-indicator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 3px 5px;
+  color: var(--phase-muted);
+  font-size: calc(13px * var(--text-scale));
+  line-height: 1.25;
+  min-width: 5.5rem;
+}
+.auto-advance-indicator strong { color: var(--phase-accent); font-variant-numeric: tabular-nums; }
+.auto-advance-bar { grid-column: 1 / -1; height: 4px; overflow: hidden; background: #414e65; border-radius: 999px; }
+.auto-advance-fill { height: 100%; background: var(--phase-accent); transform-origin: left; transform: scaleX(var(--advance-share, 1)); }
+.result-core { display: grid; min-width: 0; gap: 15px; }
+.result-core section > .section-kicker { margin: 0 0 6px 1px; }
+#resultCards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(75px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #526b51;
+  border-radius: 8px;
+  background: #212d2b;
+}
+.own-outcome { display: grid; gap: 4px; }
+.own-outcome p, .own-total span { color: var(--phase-muted); font-size: calc(15px * var(--text-scale)); line-height: 1.25; }
+.own-word { font: 750 calc(clamp(20px, 5.8vw, 26px) * var(--text-scale))/1.12 var(--font-mono); text-transform: uppercase; overflow-wrap: anywhere; }
+.own-total { display: grid; text-align: right; border-left: 1px solid #526b51; padding-left: 10px; gap: 3px; }
+.own-total strong { color: var(--phase-accent); font: 800 calc(clamp(23px, 6vw, 28px) * var(--text-scale))/1.1 var(--font-mono); }
+.result-podium, .standings-list { list-style: none; display: grid; gap: 4px; min-width: 0; }
+.podium-entry, .standing-row {
+  background: var(--phase-panel);
+  border: 1px solid var(--phase-line);
+  border-radius: 6px;
+  padding: 4px 6px;
+  min-width: 0;
+}
+.podium-line, .standing-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 5px;
+  font-size: calc(13px * var(--text-scale));
+  line-height: 1.2;
+}
+.podium-entry { padding: 6px 8px; }
+.podium-line { font-size: calc(15px * var(--text-scale)); }
+.standing-place {
+  min-width: 1.5em;
+  color: var(--phase-ice);
+  font: 750 1em var(--font-mono);
+}
+.podium-name, .standing-name, .standing-detail { overflow-wrap: anywhere; }
+.podium-you { color: var(--phase-accent); font-size: 0.85em; }
+.podium-tie-note { margin-top: 4px; color: var(--phase-muted); font-size: calc(12px * var(--text-scale)); }
+.podium-score, .standing-row > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.podium-track { margin-top: 3px; height: 4px; border-radius: 999px; background: #414e65; overflow: hidden; }
+.podium-track span { display: block; height: 100%; width: var(--bar-share); border-radius: inherit; background: var(--phase-ice); }
+.podium-entry[data-rank="1"] .podium-track span { background: var(--phase-accent); }
+.podium-entry.is-you, .standing-row.is-you { border-color: #83a56f; }
+.standings-panel {
+  align-self: start;
+  min-width: 0;
+  border-top: 1px solid var(--phase-line);
+}
+.standings-panel summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: calc(44px * var(--touch-scale));
+  padding: 3px 2px;
+  list-style: none;
+  color: var(--phase-ice);
+  font-size: calc(15px * var(--text-scale));
+  font-weight: 750;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.standings-panel summary::-webkit-details-marker { display: none; }
+.standings-panel summary span {
+  margin-inline-start: auto;
+  color: var(--phase-muted);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 550;
+  text-align: right;
+}
+.standings-panel summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.standings-panel[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.standings-panel[open] .standings-list { margin: 1px 0 3px; }
+.standings-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.standing-name { grid-column: 2 / 4; font-weight: 650; }
+.standing-detail { grid-column: 1 / 3; grid-row: 2; color: var(--phase-muted); font-size: calc(12px * var(--text-scale)); }
+.standing-row > strong { grid-column: 3; grid-row: 2; font-size: calc(12px * var(--text-scale)); }
+.examples-container {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 7px;
+  border-block: 1px solid var(--phase-line);
+  min-height: 35px;
+  padding: 8px 1px;
+}
+.examples-word {
+  max-width: 100%;
+  color: var(--phase-accent);
+  font: 720 calc(clamp(17px, 5vw, 21px) * var(--text-scale))/1.25 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.examples-word.no-example { color: var(--phase-muted); }
+@media (min-width: 420px) {
+  .examples-container { grid-template-columns: auto minmax(0, 1fr); }
+  .examples-word { text-align: right; }
+}
+@media (min-width: 375px) and (min-height: 650px) {
+  #resultScreen.active { gap: 22px; padding-top: max(26px, env(safe-area-inset-top)); }
+  .result-core { gap: 19px; }
+  #resultCards { padding: 15px; }
+  .podium-entry { padding: 8px 10px; }
+  .podium-track { margin-top: 5px; }
+}
+
+/* Short landscape uses columns when there is room. Its fixed surface can
+   scroll on exceptionally short visual viewports (e.g. landscape keyboard). */
+@media (min-width: 560px) and (orientation: landscape) and (max-height: 520px) {
+  #gameScreen.active {
+    grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+    grid-template-rows: min-content min-content;
+    align-items: center;
+  }
+  #gameScreen .game-header { grid-column: 1 / -1; }
+  #gameScreen.short-viewport .game-play { grid-template-columns: minmax(0, 1fr); grid-template-rows: min-content; }
+  #gameScreen.short-viewport .tiles { grid-row: auto; }
+  #gameScreen .word-input { font-size: 18px; }
+  #resultScreen.active { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); grid-template-rows: auto auto; }
+  #resultScreen .result-heading { grid-column: 1 / -1; }
+  #resultScreen:has(#resultStandings[hidden]) .result-core { grid-column: 1 / -1; }
+  #resultScreen .examples-container { grid-template-columns: minmax(0, 1fr); }
+  #resultScreen .examples-word { text-align: left; }
+}
+@media (min-width: 720px) and (orientation: landscape) and (max-height: 520px) {
+  #gameScreen.short-viewport .score-hint-opponent { flex-basis: calc(25% - 6px); }
+}
+
+/* Keep the surrounding flows in the same visual language, with full words and
+   actionable controls instead of shrinking labels to avoid wrapping. */
+#endScreen .winner-text { margin: 0; font-size: calc(clamp(21px, 6vw, 28px) * var(--text-scale)); overflow-wrap: anywhere; }
+#endScreen .rankings-list { margin: 0; }
+#endScreen .rank-name { white-space: normal; overflow-wrap: anywhere; }
+#endScreen .btn-row { width: 100%; flex-wrap: wrap; }
+#endScreen .btn-row button { flex: 1 1 170px; }
+#endScreen .ranking-row { padding: 7px 10px; }
+.arcade-input, .arcade-btn, .round-time-select, .category-toggle { min-height: calc(44px * var(--touch-scale)); }
+.arcade-input, .round-time-select { font-size: max(16px, calc(16px * var(--text-scale))); }
+.arcade-btn { white-space: normal; min-width: 0; }
+.room-round-time-field, .round-time-field { flex-wrap: wrap; }
+.room-round-time-field > *, .round-time-field > * { min-width: 0; }
+.category-label { overflow-wrap: anywhere; }
+.modal-overlay {
+  top: var(--phase-view-top, 0px);
+  left: var(--phase-view-left, 0px);
+  width: var(--phase-view-width, 100%);
+  height: var(--phase-view-height, 100vh);
+  height: var(--phase-view-height, 100dvh);
+  padding:
+    max(8px, env(safe-area-inset-top))
+    max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+}
+.modal-content { padding: clamp(14px, 5vw, 24px); overscroll-behavior: contain; border-radius: 10px; }
+.modal-buttons .arcade-btn { min-width: 0; flex: 1 1 95px; }
+.tutorial-close { width: 44px; height: 44px; top: 7px; right: 7px; }
+.tutorial-title { min-height: 38px; padding-inline: 40px; align-content: center; margin-bottom: 6px; }
+.tutorial-step { margin-bottom: 6px; padding-bottom: 6px; }
+.tutorial-step-label, .tutorial-step-text, .tutorial-step-note { font-size: calc(15px * var(--text-scale)); margin-bottom: 4px; line-height: 1.35; }
+.tutorial-step-note { font-style: normal; }
+.tutorial-letter-pair { justify-content: flex-start; padding: 4px 0; gap: 8px; }
+.tutorial-letter { font-size: 20px; padding: 2px 5px; border-width: 1px; border-radius: 5px; }
+.tutorial-got-it { width: 100%; min-width: 0; }
+@media (max-width: 380px) {
+  .lobby-header { flex-wrap: wrap; }
+  .join-room-row input { padding-inline: 8px; }
+  .join-room-row button { padding-inline: 10px; }
+  .container { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+}
+@media (max-width: 340px) {
+  #gameScreen .submissions-status { max-height: 27px; }
+  #gameScreen .score-hint { gap: 2px 4px; }
+  .room-code-buttons { flex-wrap: wrap; }
+  .room-code-buttons .arcade-btn { flex: 1 1 95px; }
+}
+@media (prefers-contrast: more) {
+  #wordInput, .standing-row, .podium-entry, #resultCards { border-color: #f1f3ee; }
 }

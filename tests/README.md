@@ -7,7 +7,7 @@ production runtime modules already required by the app.
 | Command | What it covers |
 | --- | --- |
 | `npm run test:server` | Real Socket.IO server unit/integration tests (`tests/server*.test.js`) using `node:test` and the lightweight client in `tests/helpers/socket-client.js`. |
-| `npm run test:ui` | Deterministic browser input/layout/animation regressions against a fake Socket.IO client (`tests/ui/game-ui.test.js`). |
+| `npm run test:ui` | Deterministic browser input, layout, animation and results tests (`tests/ui/`). |
 | `npm run test:e2e` | Multiple real browser clients against a real game server, covering refresh/reconnect/lifecycle behavior (`tests/e2e/multiplayer.test.js`). |
 | `npm test` | Runs all three lanes in order. |
 
@@ -42,6 +42,13 @@ native WebSocket. There is no undeclared `socket.io-client` dev dependency.
   The harness can also reuse an existing Playwright browser cache; it never
   downloads a browser.
 - The app's production `engines.node` remains `>=18`; only tests require 22+.
+
+The browser suites run desktop Chromium/Chrome, including emulated mobile
+viewports. Emulation does not exercise iOS Safari, Android browsers, a real
+touch device, or the native OS keyboard. In particular, iOS may require a
+user tap on the word input to open the keyboard when automatic focus does not.
+Verify that behavior on a real device; a passing emulated viewport test does
+not establish it.
 
 ## End-to-end behavior (`tests/e2e/multiplayer.test.js`)
 
@@ -88,17 +95,33 @@ Real browser input is validated as object payloads:
 socket.emit('submitWord', { word, matchId, round });
 ```
 
-## UI regressions (`tests/ui/game-ui.test.js`)
+## UI regressions (`tests/ui/`)
 
 The fake-socket fixture drives the same authoritative flow as production:
 `nameConfirmed`, then a `roomStateRestored` snapshot containing the active
 `roundStart`/`matchId`. Submit assertions check the full
 `{ word, matchId, round }` object. Shipped checks remain as documented in
-`tests/ui/README.md`: on-screen and hardware typing, validation, timer expiry,
+`tests/ui/README.md`: input and validation, timer expiry,
 critical/Comfort/reduced-motion/high-contrast tiles (including the critical
 onset during the tile entrance), viewport and safe-area fit with real 2- and
 8-player rosters, and offline request blocking. Screenshots go to
 `screenshots/ui/` (gitignored); override with `UI_SCREENSHOT_DIR`.
+
+## Optional mobile screenshot QA
+
+From the repository root, with the same local Node, Chromium and runtime
+modules as `npm test`:
+
+```bash
+mkdir -p .cache/wb-mobile/{tmp,screens}
+CHROME_PATH=/usr/bin/chromium TMPDIR="$PWD/.cache/wb-mobile/tmp" \
+  UI_SCREENSHOT_DIR="$PWD/.cache/wb-mobile/screens" node tests/qa-mobile.js
+```
+
+The helper starts a loopback-only game server and captures two rounds each at
+2, 3 and 8 players. It checks viewport fit, answer visibility, results,
+standings, countdown and browser errors. The keyboard-sized viewport is
+emulated; the helper does not show or test a physical phone's keyboard.
 
 ## Server tests (`tests/server*.test.js`)
 
