@@ -187,6 +187,7 @@ class CdpPage {
     this._closed = false;
 
     this.pageErrors = [];
+    this.consoleErrors = [];
     this.blockedExternal = [];
     this.requestedUrls = [];
   }
@@ -235,6 +236,10 @@ class CdpPage {
         const details = message.params && message.params.exceptionDetails;
         const text = details && (details.exception?.description || details.text || 'Uncaught page exception');
         this.pageErrors.push(text);
+      }
+      if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
+        this.consoleErrors.push((message.params.args || []).map(arg =>
+          arg.value ?? arg.description ?? arg.type).join(' '));
       }
       for (const listener of this._listeners.get(message.method) || []) {
         listener(message.params || {});
@@ -411,6 +416,10 @@ class CdpPage {
   }
 
   async _hitTarget(selector) {
+    // Hidden Chromium targets may stop receiving animation frames entirely.
+    // Activating the tab makes the real-pointer geometry probe deterministic
+    // in multi-client tests instead of waiting forever on requestAnimationFrame.
+    await this._send('Page.bringToFront');
     const info = await this.evaluate(async (sel) => {
       const element = document.querySelector(sel);
       if (!element) return { missing: true };
@@ -670,7 +679,7 @@ class Browser {
 async function openAppPage(browser, origin, pageOptions = {}) {
   const page = await browser.newPage(pageOptions);
   await page.goto(origin + '/');
-  await page.waitForFunction(() => window.__socket && document.getElementById('wordDisplay'));
+  await page.waitForFunction(() => window.__socket && document.getElementById('wordInput'));
   return page;
 }
 

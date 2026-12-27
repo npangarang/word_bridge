@@ -1,73 +1,45 @@
 # UI regression tests
 
-Dependency-free browser checks for WordBridge's game input, animation and
-viewport behavior. They use the real `index.html` / `style.css` / `game.js`
-through a local static server, with a fake Socket.IO client so tests do not
-need a running game server.
+Dependency-free Chromium checks serve the real frontend from a local static
+server with a fake Socket.IO client. They do not install or download software
+and block non-local browser requests.
 
 ## Run
 
-```bash
-TMPDIR=/path/to/scratch CHROME_PATH=/usr/sbin/chromium node tests/ui/game-ui.test.js
+Node >= 22 and a local Chromium/Chrome are required. From the repository root:
+
+```sh
+CHROME_PATH=/usr/bin/chromium npm run test:ui
 ```
 
-`CHROME_PATH` is optional if Chromium/Chrome is at a common local path. The
-harness can also reuse an existing Playwright browser cache; it never
-downloads or installs a browser.
+Use `BROWSER_TMPDIR` or `TMPDIR` for browser profiles and `UI_SCREENSHOT_DIR`
+for screenshots.
 
-Browser profile temp directories follow `BROWSER_TMPDIR`, then `TMPDIR`, then
-the platform default. Set one of those to a local scratch/cache directory to
-keep Chromium profiles out of the system temp directory. No personal path is
-hard-coded in the test files.
-
-Requirements:
-
-- Node >= 22 (the harness uses the built-in `WebSocket`)
-- A local Chromium/Chrome binary
-
-Screenshots are written to `screenshots/ui/` (gitignored). Override with:
-
-```bash
-UI_SCREENSHOT_DIR=/path/to/scratch/wordbridge-ui-shots node tests/ui/game-ui.test.js
-```
+`tests/qa-mobile.js` is a separate, offline real-server QA helper requiring the
+production runtime dependencies. It runs two rounds with 2, 3 and 8 actual
+browser clients. See [the replay command](../README.md#optional-mobile-screenshot-qa).
 
 ## Coverage
 
-- No editable input in the active game; on-screen keyboard, hyphen,
-  backspace, submit and accessible labels/focus
-- Real CDP mouse clicks and touch taps through hit-tested geometry, not only
-  programmatic `element.click()`
-- Mixed pointer + hardware input: after a real pointer key click, focus returns
-  to the non-editable answer display; tap/click A, type R/T, press Enter once,
-  and submit `art` without re-activating the last letter
-- Native Tab/Space/Enter activation of a focused letter keeps focus on that
-  button and activates it exactly once; programmatic/AT-style activation also
-  keeps button focus
-- Modifier shortcuts, IME composition and editable targets do not leak text
-  into the answer
-- Hardware typing, Delete/Backspace, Enter, the old 20-character cap, and
-  existing minimum-length/dictionary validation
-- Category-rejection recovery without losing the typed word
-- Timer-expiry input lock
-- Both letter tiles visible through the low-timer shake, at the instant the
-  critical state starts during the tile entrance, and in Comfort Mode,
-  reduced-motion and high-contrast modes
-- Active-game viewport fit and full keyboard-stability checks with real 2- and
-  8-player rosters across portrait, narrow, short and landscape viewports
-- Lobby/help/results keep normal document scrolling
-- Safe-area insets, `viewport-fit=cover`, and controls contained inside the
-  safe-area content box
-- Seven long-named disconnects in an 8-player game use a compact game-HUD
-  notice, not the global fixed banner; bounds and center-point sampling prove
-  no tile or keyboard control is visually covered, keyboard position stays
-  fixed, and the full name list remains in the alert's accessible text.
-  Covered in Comfort Mode at 320×568 and 568×320, normal and notched safe areas.
-- All non-local browser requests are blocked; no page exceptions may occur
+- Native labelled text input, touch focus, selection, browser text insertion,
+  hyphen, backspace and Enter; validation, input sanitization, 20-character
+  cap, composition guard, timer lock and category-rejection retry.
+- Offline solo scoring without a Socket.IO client, including the generated
+  dictionary words `arab` and `communication`; solo best, replay and end state.
+- Server-driven round transitions, scoreboards, reconnection and partial entry
+  preservation; full two-client lifecycle tests are in `tests/e2e/`.
+- Critical-timer tile visibility, onset, shake, Comfort Mode, reduced motion
+  and high contrast; podium ties, own rank, collapsed standings opened by
+  keyboard, alternate-word rotation/filtering and timer cleanup.
+- Portrait, narrow, short, landscape and simulated visual viewport offsets,
+  safe-area and reachability checks; compact landscape may scroll vertically.
+- Dedicated compact regressions check notched landscape overlap, 320×280
+  eight-player two- and three-digit own scores, and disconnect notice clipping.
+- Long-name scoreboards, disconnect notices, lobby/help/results scrolling,
+  conflict copy, blocked external requests and uncaught page exceptions.
+- Real-server screenshots and fit/reachability checks for two rounds and
+  results with 2, 3 and 8 players, including a non-winning player and expanded
+  standings; 20 wide characters in a keyboard-sized emulated viewport.
 
-## Notes
-
-- The fake socket makes UI states deterministic. Two-client Socket.IO/lobby
-  lifecycle tests belong in a separate end-to-end lane.
-- Real mobile OS keyboard opening is represented by the stronger UI contract:
-  the game screen contains no editable element and round-start focus lands on
-  a non-editable display.
+CDP text insertion and synthetic composition are browser-level simulations,
+not an actual clipboard, mobile OS keyboard, Safari or iPhone verification.

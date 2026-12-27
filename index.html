@@ -70,7 +70,7 @@
         <button id="createRoomBtn" class="arcade-btn arcade-btn-primary" type="button">CREATE ROOM</button>
         <label class="form-label" for="joinRoomInput">Room code</label>
         <div class="join-room-row">
-          <input id="joinRoomInput" class="arcade-input" placeholder="6-character room code" maxlength="6" autocomplete="off" />
+          <input id="joinRoomInput" class="arcade-input" placeholder="6-character code" maxlength="6" autocomplete="off" />
           <button id="joinRoomBtn" class="arcade-btn arcade-btn-secondary" type="button">JOIN</button>
         </div>
       </div>
@@ -100,41 +100,61 @@
 
     <!-- ── ROOM LOBBY SCREEN ────────────────────────── -->
     <div id="roomLobbyScreen" class="screen">
-      <h1 class="arcade-title small">ROOM LOBBY</h1>
-      <div id="roomCodeDisplay" class="room-code-display" aria-label="Room code">
-        <span class="room-code-label">ROOM CODE</span>
-        <span id="roomCodeValue" class="room-code-value"></span>
+      <h1 class="arcade-title small">Room lobby</h1>
+      <div id="roomCodeDisplay" class="room-code-display">
+        <div class="room-code-identity">
+          <span class="room-code-label">Room code</span>
+          <span id="roomCodeSpoken" class="sr-only"></span>
+          <span id="roomCodeValue" class="room-code-value" aria-hidden="true"></span>
+        </div>
         <div class="room-code-buttons">
-          <button id="copyRoomCodeBtn" class="arcade-btn arcade-btn-small" type="button">COPY CODE</button>
-          <button id="copyInviteLinkBtn" class="arcade-btn arcade-btn-small" type="button">COPY LINK</button>
+          <button id="copyRoomCodeBtn" class="arcade-btn arcade-btn-small" type="button">Copy code</button>
+          <button id="copyInviteLinkBtn" class="arcade-btn arcade-btn-small" type="button">Copy link</button>
         </div>
       </div>
-      <div id="roomPlayersList" class="players-list" aria-label="Players in this room"></div>
-      <div id="categoryToggles" class="category-toggles">
-        <div class="category-toggles-header">
-          <span class="category-toggles-title" id="categoryTogglesLabel">WORD CATEGORIES</span>
-          <span class="category-toggles-subtitle" id="categoryTogglesSubtitle"></span>
+      <section class="room-roster" aria-labelledby="roomRosterTitle">
+        <div class="room-roster-header">
+          <h2 id="roomRosterTitle">Players</h2>
+          <p id="roomReadyStatus" aria-live="polite">0 of 0 ready</p>
         </div>
-        <div class="category-toggles-row" id="categoryTogglesRow" role="group" aria-labelledby="categoryTogglesLabel">
-          <!-- toggles rendered by JS -->
+        <ul id="roomPlayersList" class="players-list" role="list" aria-labelledby="roomRosterTitle"></ul>
+        <p id="roomRosterScrollHint" hidden><span aria-hidden="true">↕</span> Scroll for more players</p>
+      </section>
+      <details id="roomSettings" class="room-settings">
+        <summary>
+          <span class="room-settings-title">Room settings</span>
+          <span class="room-settings-meta">
+            <span id="roomTimeSummary">10 sec</span>
+            <span id="roomCategoriesSummary">All categories</span>
+          </span>
+        </summary>
+        <div class="room-settings-content">
+          <div class="round-time-field room-round-time-field">
+            <div>
+              <label class="form-label" for="roomRoundTime">Time per word</label>
+              <span id="roomRoundTimeHint" class="room-round-time-hint">Set by the host</span>
+            </div>
+            <select id="roomRoundTime" class="round-time-select" aria-describedby="roomRoundTimeHint" disabled>
+              <option value="10" selected>10 seconds</option>
+              <option value="20">20 seconds</option>
+              <option value="30">30 seconds</option>
+              <option value="60">60 seconds</option>
+            </select>
+          </div>
+          <div id="categoryToggles" class="category-toggles">
+            <div class="category-toggles-header">
+              <h2 class="category-toggles-title" id="categoryTogglesLabel">Word categories</h2>
+              <span class="category-toggles-subtitle" id="categoryTogglesSubtitle"></span>
+            </div>
+            <div class="category-toggles-row" id="categoryTogglesRow" role="group" aria-labelledby="categoryTogglesLabel">
+              <!-- toggles rendered by JS -->
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="round-time-field room-round-time-field">
-        <div>
-          <label class="form-label" for="roomRoundTime">Time per word</label>
-          <span id="roomRoundTimeHint" class="room-round-time-hint">Set by the host</span>
-        </div>
-        <select id="roomRoundTime" class="round-time-select" aria-describedby="roomRoundTimeHint" disabled>
-          <option value="10" selected>10 seconds</option>
-          <option value="20">20 seconds</option>
-          <option value="30">30 seconds</option>
-          <option value="60">60 seconds</option>
-        </select>
-      </div>
-      <p id="roomReadyStatus" class="waiting-text" aria-live="polite">0/0 ready</p>
+      </details>
       <div class="room-lobby-btns">
         <button id="readyUpLobbyBtn" class="arcade-btn arcade-btn-primary" type="button" aria-pressed="false">READY UP</button>
-        <button id="startGameBtn" class="arcade-btn arcade-btn-primary" type="button" style="display:none;" disabled>START GAME</button>
+        <button id="startGameBtn" class="arcade-btn arcade-btn-primary" type="button" hidden disabled>START GAME</button>
         <button id="leaveRoomLobbyBtn" class="arcade-btn arcade-btn-secondary arcade-btn-small" type="button">LEAVE ROOM</button>
       </div>
     </div>
@@ -154,8 +174,9 @@
 
       <div class="game-play">
         <div class="tiles" aria-hidden="true">
-          <div id="tile1" class="tile">A</div>
-          <div id="tile2" class="tile">A</div>
+          <div class="letter-plate"><span>Starts with</span><div id="tile1" class="tile">A</div></div>
+          <span class="letter-bridge">···</span>
+          <div class="letter-plate"><span>Ends with</span><div id="tile2" class="tile">A</div></div>
         </div>
         <p class="tile-pair-text sr-only" id="tilePairAnnounce">Start letter A, end letter A</p>
 
@@ -171,6 +192,7 @@
             <strong id="scoreHintBest">0</strong>
           </span>
           <span class="score-hint-empty" id="scoreHintEmpty">Waiting for opponents</span>
+          <div id="scoreHintPeers" class="score-hint-peers" role="list" aria-label="Opponent scores" tabindex="0" hidden></div>
         </div>
 
         <div class="timer" id="timer" role="timer" aria-label="Round timer">
@@ -181,104 +203,46 @@
           <p class="timer-text-label">seconds left</p>
         </div>
 
-        <div id="wordDisplay" class="word-display empty" tabindex="0" role="group" aria-label="Your word" aria-describedby="wordInputHelp">
-          <span id="wordDisplayValue" class="word-display-value" aria-hidden="true">TAP OR TYPE</span>
-          <span class="word-caret" aria-hidden="true"></span>
-          <span id="wordDisplayAnnounce" class="sr-only" aria-live="polite" aria-atomic="true">No letters entered</span>
-        </div>
-
-        <p id="wordFeedback" class="word-feedback" role="status" aria-live="polite">Tap or type · ⌫ delete · Enter submit</p>
       </div>
-
-      <div class="reactions-bar" id="gameReactions" role="group" aria-label="Send an emoji reaction">
-        <button class="reaction-btn" data-emoji="💨" type="button" aria-label="Send poo emoji">💨</button>
-        <button class="reaction-btn" data-emoji="😂" type="button" aria-label="Send laughing emoji">😂</button>
-        <button class="reaction-btn" data-emoji="😱" type="button" aria-label="Send shocked emoji">😱</button>
-        <button class="reaction-btn" data-emoji="🔥" type="button" aria-label="Send fire emoji">🔥</button>
-        <button class="reaction-btn" data-emoji="👏" type="button" aria-label="Send clap emoji">👏</button>
-        <button class="reaction-btn" data-emoji="😢" type="button" aria-label="Send crying emoji">😢</button>
-        <button class="reaction-btn" data-emoji="💀" type="button" aria-label="Send skull emoji">💀</button>
-        <button class="reaction-btn" data-emoji="🤯" type="button" aria-label="Send mind-blown emoji">🤯</button>
-      </div>
-
-      <div class="game-input-zone">
-        <button id="submitWordBtn" class="arcade-btn arcade-btn-primary game-submit-btn" type="button" aria-label="Submit word">SUBMIT WORD</button>
-
-        <div id="gameKeyboard" class="game-keyboard" role="group" aria-label="Word keyboard" aria-describedby="wordInputHelp">
-          <div class="keyboard-row keyboard-row-1">
-            <button class="word-key" type="button" data-key="Q" aria-label="Letter Q">Q</button>
-            <button class="word-key" type="button" data-key="W" aria-label="Letter W">W</button>
-            <button class="word-key" type="button" data-key="E" aria-label="Letter E">E</button>
-            <button class="word-key" type="button" data-key="R" aria-label="Letter R">R</button>
-            <button class="word-key" type="button" data-key="T" aria-label="Letter T">T</button>
-            <button class="word-key" type="button" data-key="Y" aria-label="Letter Y">Y</button>
-            <button class="word-key" type="button" data-key="U" aria-label="Letter U">U</button>
-            <button class="word-key" type="button" data-key="I" aria-label="Letter I">I</button>
-            <button class="word-key" type="button" data-key="O" aria-label="Letter O">O</button>
-            <button class="word-key" type="button" data-key="P" aria-label="Letter P">P</button>
-          </div>
-          <div class="keyboard-row keyboard-row-2">
-            <button class="word-key" type="button" data-key="A" aria-label="Letter A">A</button>
-            <button class="word-key" type="button" data-key="S" aria-label="Letter S">S</button>
-            <button class="word-key" type="button" data-key="D" aria-label="Letter D">D</button>
-            <button class="word-key" type="button" data-key="F" aria-label="Letter F">F</button>
-            <button class="word-key" type="button" data-key="G" aria-label="Letter G">G</button>
-            <button class="word-key" type="button" data-key="H" aria-label="Letter H">H</button>
-            <button class="word-key" type="button" data-key="J" aria-label="Letter J">J</button>
-            <button class="word-key" type="button" data-key="K" aria-label="Letter K">K</button>
-            <button class="word-key" type="button" data-key="L" aria-label="Letter L">L</button>
-          </div>
-          <div class="keyboard-row keyboard-row-3">
-            <button class="word-key word-key-hyphen" type="button" data-key="-" aria-label="Hyphen">-</button>
-            <button class="word-key" type="button" data-key="Z" aria-label="Letter Z">Z</button>
-            <button class="word-key" type="button" data-key="X" aria-label="Letter X">X</button>
-            <button class="word-key" type="button" data-key="C" aria-label="Letter C">C</button>
-            <button class="word-key" type="button" data-key="V" aria-label="Letter V">V</button>
-            <button class="word-key" type="button" data-key="B" aria-label="Letter B">B</button>
-            <button class="word-key" type="button" data-key="N" aria-label="Letter N">N</button>
-            <button class="word-key" type="button" data-key="M" aria-label="Letter M">M</button>
-            <button class="word-key word-key-wide" type="button" data-action="backspace" aria-label="Delete last letter">⌫</button>
-          </div>
-        </div>
-      </div>
-
-      <p id="wordInputHelp" class="sr-only">Use the on-screen letter keys, or type letters on a physical keyboard. Press Backspace to delete the last letter. Press Enter or the Submit word button to send your answer. Words may contain letters and a hyphen.</p>
+      <form id="wordForm" class="game-input-zone" autocomplete="off">
+        <label class="form-label" for="wordInput">Your word</label>
+        <input type="text" id="wordInput" class="word-input" inputmode="text" enterkeyhint="send" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Tap to type" aria-describedby="wordInputHelp tilePairAnnounce" disabled>
+        <p id="wordFeedback" class="word-feedback" role="status"></p>
+        <button id="submitWordBtn" class="arcade-btn arcade-btn-primary game-submit-btn" type="submit" disabled>SUBMIT WORD</button>
+        <p id="wordInputHelp" class="sr-only">Use up to 20 letters or hyphens. Press Enter or Submit word to send your answer.</p>
+      </form>
     </div>
 
     <!-- ── RESULT SCREEN ────────────────────────────── -->
     <div id="resultScreen" class="screen">
-      <h1 class="arcade-title small">ROUND <span id="resultRound">1</span><br>RESULTS</h1>
-
-      <div id="resultCards" aria-live="polite" aria-atomic="false"></div>
-
-      <div id="examplesContainer" class="examples-container" aria-live="polite"></div>
-
-      <div class="scores" id="resultScores" aria-label="Running totals"></div>
-
-      <div class="auto-advance-indicator" id="autoAdvanceIndicator" aria-hidden="true">
-        <span class="auto-advance-label" id="autoAdvanceLabel">NEXT ROUND</span>
-        <div class="auto-advance-bar"><div class="auto-advance-fill"></div></div>
+      <header class="result-heading">
+        <h1 class="arcade-title small">Round <span id="resultRound">1</span> results</h1>
+        <div class="auto-advance-indicator" id="autoAdvanceIndicator" role="timer" aria-live="off">
+          <span class="auto-advance-label" id="autoAdvanceLabel">Next round</span>
+          <strong id="autoAdvanceTime">5s</strong>
+          <div class="auto-advance-bar" aria-hidden="true"><div class="auto-advance-fill"></div></div>
+        </div>
+      </header>
+      <div class="result-core">
+        <section id="resultCards" aria-label="Your round"></section>
+        <section id="podiumSection" aria-labelledby="podiumTitle">
+          <h2 class="section-kicker" id="podiumTitle">Top totals</h2>
+          <ol id="resultPodium" class="result-podium" role="list"></ol>
+          <p id="podiumTieNote" class="podium-tie-note" hidden></p>
+        </section>
+        <div id="examplesContainer" class="examples-container"></div>
       </div>
-
-      <div class="reactions-bar" id="resultReactions" role="group" aria-label="Send an emoji reaction">
-        <button class="reaction-btn" data-emoji="💨" type="button" aria-label="Send poo emoji">💨</button>
-        <button class="reaction-btn" data-emoji="😂" type="button" aria-label="Send laughing emoji">😂</button>
-        <button class="reaction-btn" data-emoji="😱" type="button" aria-label="Send shocked emoji">😱</button>
-        <button class="reaction-btn" data-emoji="🔥" type="button" aria-label="Send fire emoji">🔥</button>
-        <button class="reaction-btn" data-emoji="👏" type="button" aria-label="Send clap emoji">👏</button>
-        <button class="reaction-btn" data-emoji="😢" type="button" aria-label="Send crying emoji">😢</button>
-        <button class="reaction-btn" data-emoji="💀" type="button" aria-label="Send skull emoji">💀</button>
-        <button class="reaction-btn" data-emoji="🤯" type="button" aria-label="Send mind-blown emoji">🤯</button>
-      </div>
+      <details id="resultStandings" class="standings-panel">
+        <summary id="standingsTitle">Full standings <span id="standingsCount"></span></summary>
+        <ol id="resultScores" class="standings-list" role="list" aria-labelledby="standingsTitle"></ol>
+      </details>
     </div>
 
     <!-- ── END SCREEN ──────────────────────────────── -->
     <div id="endScreen" class="screen">
-      <h1 class="arcade-title">GAME<br>OVER</h1>
-
-      <div id="finalRankings" class="rankings-list" aria-live="polite" aria-label="Final rankings"></div>
-
-      <div id="winnerDisplay" class="winner-text" aria-live="assertive"></div>
+      <h1 class="arcade-title small">Game over</h1>
+      <div id="winnerDisplay" class="winner-text"></div>
+      <div id="finalRankings" class="rankings-list" aria-label="Final rankings"></div>
 
       <div id="soloEndSummary" class="solo-end-summary" aria-live="polite" hidden>
         <span class="solo-end-best">BEST <strong id="soloBestEnd">0</strong></span>
@@ -301,7 +265,7 @@
       <!-- STEP 1: SEE THE LETTERS -->
       <div class="tutorial-step">
         <h2 class="tutorial-step-label">Step 1 · See the letters</h2>
-        <p class="tutorial-step-text">Each round reveals a start letter and an end letter.</p>
+        <p class="tutorial-step-text">Each round gives you two letters.</p>
         <div class="tutorial-letter-pair" aria-hidden="true">
           <span class="tutorial-letter start">A</span>
           <span class="tutorial-letter-dots">· · ·</span>
@@ -312,40 +276,15 @@
       <!-- STEP 2: BUILD A WORD -->
       <div class="tutorial-step">
         <h2 class="tutorial-step-label">Step 2 · Build a word</h2>
-        <p class="tutorial-step-text">Type a real word that begins with A and ends with T.</p>
-        <p class="tutorial-step-note">Uses a standard English dictionary. Common country &amp; culture words (american, french, arab) are accepted. Offensive terms, personal names, and places are not.</p>
-        <div class="tutorial-typewriter" aria-hidden="true">
-           <span class="type-letter type-start" style="--i:0">A</span>
-           <span class="type-letter" style="--i:1">B</span>
-          <span class="type-letter" style="--i:2">O</span>
-          <span class="type-letter" style="--i:3">U</span>
-          <span class="type-letter type-end" style="--i:4">T</span>
-          <span class="type-cursor"></span>
-        </div>
+        <p class="tutorial-step-text">Type a word that starts with A and ends with T, like <strong>ABOUT</strong>.</p>
+        <p class="tutorial-step-note">Tap the field to open your keyboard. Use up to 20 letters or hyphens. Press Enter or tap Submit word.</p>
       </div>
 
       <!-- STEP 3: SCORE POINTS -->
       <div class="tutorial-step">
-        <h2 class="tutorial-step-label">Step 3 · Score points</h2>
-        <p class="tutorial-step-text">Word length is your score — the fastest submit grabs a bonus point.</p>
-        <div class="tutorial-score" aria-hidden="true">
-          <span class="score-pts">5</span>
-          <span class="score-pts-label">PTS</span>
-          <span class="score-plus">+</span>
-          <span class="score-bonus">1 <span class="score-bolt" aria-hidden="true">⚡</span></span>
-        </div>
-      </div>
-
-      <!-- STEP 4: RACE THE CLOCK -->
-      <div class="tutorial-step">
-        <h2 class="tutorial-step-label">Step 4 · Race the clock</h2>
-        <p class="tutorial-step-text">10 rounds · highest total wins.</p>
-        <div class="tutorial-countdown" aria-hidden="true">
-           <span class="countdown-num" style="--i:0">3</span>
-           <span class="countdown-num" style="--i:1">2</span>
-           <span class="countdown-num" style="--i:2">1</span>
-           <span class="countdown-num countdown-go" style="--i:3">GO</span>
-        </div>
+        <h2 class="tutorial-step-label">Step 3 · Score over 10 rounds</h2>
+        <p class="tutorial-step-text">In a room, score a point per letter and a bonus for the first valid word.</p>
+        <p class="tutorial-step-note">In Solo, each valid word earns a point. Submit within 3 seconds for a bonus.</p>
       </div>
 
       <button id="tutorialGotItBtn" class="arcade-btn arcade-btn-primary tutorial-got-it" type="button">GOT IT</button>
@@ -417,9 +356,9 @@
   </div>
 
   <!-- ── CHALLENGE MODAL ────────────────────────────── -->
-  <div id="challengeModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="challengeModalTitle">
+  <div id="challengeModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="challengeModalTitle" aria-describedby="challengeModalMsg">
     <div class="modal-content challenge-modal-content">
-      <div id="challengeModalTitle" class="modal-title challenge-title">CHALLENGE!</div>
+      <h2 id="challengeModalTitle" class="modal-title challenge-title" tabindex="-1">CHALLENGE!</h2>
       <p id="challengeModalMsg" class="modal-text"></p>
       <div id="challengeModalCats" class="challenge-modal-cats"></div>
       <div id="challengeModalBtns" class="challenge-buttons"></div>

@@ -136,7 +136,7 @@ async function openGame(browser, origin, options = {}) {
   });
 
   await page.goto(origin + '/');
-  await page.waitForFunction(() => window.__socket && document.getElementById('wordDisplay'));
+  await page.waitForFunction(() => window.__socket && document.getElementById('wordInput'));
   // The client checks the dictionary before allowing a valid submission.
   await page.waitForFunction(() => {
     try {
@@ -153,6 +153,7 @@ async function openGame(browser, origin, options = {}) {
 
   await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'gameScreen');
   await page.waitForTimeout(waitMs);
+  if (await page.evaluate(() => !document.getElementById('wordInput').disabled)) await page.focus('#wordInput');
   return page;
 }
 
@@ -187,6 +188,7 @@ async function startSolo(page) {
     document.querySelector('.screen.active')?.id === 'gameScreen'
   ), [], 5000);
   await page.waitForTimeout(250);
+  await page.focus('#wordInput');
 }
 
 function soloWordForCurrentPair(page) {
@@ -198,6 +200,7 @@ function soloWordForCurrentPair(page) {
 }
 
 async function typeWord(page, word) {
+  await page.focus('#wordInput');
   for (const character of word) await page.press(character);
 }
 
@@ -232,7 +235,7 @@ async function addSubmissionChips(page, count = 8) {
 }
 
 function wordValue(page) {
-  return page.evaluate(() => document.getElementById('wordDisplayValue').textContent.trim());
+  return page.evaluate(() => document.getElementById('wordInput').value.toUpperCase());
 }
 
 function feedback(page) {
@@ -245,102 +248,38 @@ function emitted(page) {
 
 async function controlGeometry(page) {
   return page.evaluate(() => {
+    const controls = ['wordInput', 'submitWordBtn', 'tile1', 'tile2', 'timer']
+      .map(id => document.getElementById(id));
     const rect = element => {
       const r = element.getBoundingClientRect();
-      return {
-        top: +r.top.toFixed(1),
-        right: +r.right.toFixed(1),
-        bottom: +r.bottom.toFixed(1),
-        left: +r.left.toFixed(1),
-        width: +r.width.toFixed(1),
-        height: +r.height.toFixed(1)
-      };
+      return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
     };
-    const nameOf = element => element.id || element.dataset.key || element.getAttribute('aria-label') || element.textContent.trim();
-    const visible = element => {
-      const style = getComputedStyle(element);
-      return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0;
-    };
-
+    const clipped = controls.filter(el => {
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return r.width < 1 || r.height < 1 || style.visibility === 'hidden' || style.display === 'none' ||
+        r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1;
+    }).map(el => el.id);
+    const covered = controls.filter(el => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      return !hit || !(el === hit || el.contains(hit));
+    }).map(el => el.id);
     const game = document.getElementById('gameScreen');
-    const gameRect = game.getBoundingClientRect();
-    const gameStyle = getComputedStyle(game);
-    const contentBox = {
-      top: gameRect.top + parseFloat(gameStyle.paddingTop),
-      right: gameRect.right - parseFloat(gameStyle.paddingRight),
-      bottom: gameRect.bottom - parseFloat(gameStyle.paddingBottom),
-      left: gameRect.left + parseFloat(gameStyle.paddingLeft)
-    };
-
-    const interactive = [
-      ...document.querySelectorAll('#gameKeyboard .word-key'),
-      document.getElementById('submitWordBtn'),
-      ...document.querySelectorAll('#gameReactions .reaction-btn'),
-      document.getElementById('wordDisplay')
-    ];
-    const layoutControls = [
-      ...interactive,
-      document.querySelector('#gameScreen .game-header'),
-      document.querySelector('#gameScreen .round-info'),
-      document.querySelector('#gameScreen .room-code-chip'),
-      document.getElementById('scoreHint'),
-      ...document.querySelectorAll('#scoreHint .score-hint-row, #scoreHint .score-hint-opponent'),
-      document.getElementById('timer'),
-      document.getElementById('wordFeedback'),
-      document.getElementById('tile1'),
-      document.getElementById('tile2')
-    ].filter(element => element && !element.hidden);
-
-    const clipped = layoutControls
-      .filter(element => {
-        const r = element.getBoundingClientRect();
-        return r.width < 1 || r.height < 1 || !visible(element) ||
-          r.top < -0.5 || r.left < -0.5 ||
-          r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5;
-      })
-      .map(nameOf);
-    const outsideSafeArea = layoutControls
-      .filter(element => {
-        const r = element.getBoundingClientRect();
-        return r.top < contentBox.top - 0.75 ||
-          r.left < contentBox.left - 0.75 ||
-          r.bottom > contentBox.bottom + 0.75 ||
-          r.right > contentBox.right + 0.75;
-      })
-      .map(nameOf);
-    const covered = interactive
-      .filter(element => {
-        const r = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return !hit || !(element === hit || element.contains(hit));
-      })
-      .map(nameOf);
-
-    const keyboard = document.querySelector('.game-keyboard');
-    const feedbackEl = document.getElementById('wordFeedback');
-    const status = document.getElementById('submissionsStatus');
-
-    return {
-      innerWidth,
-      innerHeight,
-      docScrollHeight: document.documentElement.scrollHeight,
-      docScrollWidth: document.documentElement.scrollWidth,
-      scrollY,
-      scrollX,
-      htmlOverflow: getComputedStyle(document.documentElement).overflowY,
-      bodyOverflow: getComputedStyle(document.body).overflowY,
-      gamePosition: getComputedStyle(game).position,
-      keyboard: rect(keyboard),
-      keyboardTop: +keyboard.getBoundingClientRect().top.toFixed(1),
-      feedbackRect: rect(feedbackEl),
-      feedbackText: feedbackEl.textContent,
-      statusScrollWidth: status.scrollWidth,
-      statusClientWidth: status.clientWidth,
-      statusScrollLeft: status.scrollLeft,
-      clipped,
-      outsideSafeArea,
-      covered
-    };
+    const bounds = game.getBoundingClientRect();
+    const style = getComputedStyle(game);
+    const safe = { left: bounds.left + parseFloat(style.paddingLeft),
+      right: bounds.right - parseFloat(style.paddingRight),
+      top: bounds.top + parseFloat(style.paddingTop),
+      bottom: bounds.bottom - parseFloat(style.paddingBottom) };
+    const outsideSafeArea = controls.filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.left < safe.left - 1 || r.right > safe.right + 1 ||
+        r.top < safe.top - 1 || r.bottom > safe.bottom + 1;
+    }).map(el => el.id);
+    return { clipped, covered, outsideSafeArea, innerWidth, innerHeight,
+      docScrollWidth: document.documentElement.scrollWidth, feedbackRect: rect(document.getElementById('wordFeedback')),
+      input: rect(document.getElementById('wordInput')) };
   });
 }
 
@@ -380,60 +319,6 @@ function readScoreboard(page) {
       opponents: opponents.map(rowData),
       opponentRects: opponents.map(rect),
       scoreboard: rect(document.getElementById('scoreHint'))
-    };
-  });
-}
-
-function readKeyboardLayout(page) {
-  return page.evaluate(() => {
-    const rows = [...document.querySelectorAll('#gameKeyboard .keyboard-row')].map(row => (
-      [...row.querySelectorAll('.word-key')].map(key => ({
-        key: key.dataset.key || null,
-        action: key.dataset.action || null,
-        label: key.getAttribute('aria-label'),
-        rect: (() => {
-          const r = key.getBoundingClientRect();
-          return {
-            top: +r.top.toFixed(1),
-            bottom: +r.bottom.toFixed(1),
-            left: +r.left.toFixed(1),
-            right: +r.right.toFixed(1),
-            width: +r.width.toFixed(1),
-            height: +r.height.toFixed(1)
-          };
-        })()
-      }))
-    ));
-    return { rows };
-  });
-}
-
-function readVerticalOrder(page) {
-  return page.evaluate(() => {
-    const rect = element => {
-      const r = element.getBoundingClientRect();
-      return {
-        top: +r.top.toFixed(1),
-        bottom: +r.bottom.toFixed(1),
-        left: +r.left.toFixed(1),
-        right: +r.right.toFixed(1),
-        width: +r.width.toFixed(1),
-        height: +r.height.toFixed(1)
-      };
-    };
-    const game = document.getElementById('gameScreen');
-    const gameStyle = getComputedStyle(game);
-    return {
-      innerHeight,
-      contentBottom: +(game.getBoundingClientRect().bottom - parseFloat(gameStyle.paddingBottom)).toFixed(1),
-      paddingBottom: parseFloat(gameStyle.paddingBottom),
-      answer: rect(document.getElementById('wordDisplay')),
-      timer: rect(document.getElementById('timer')),
-      reactions: rect(document.getElementById('gameReactions')),
-      submit: rect(document.getElementById('submitWordBtn')),
-      keyboard: rect(document.querySelector('.game-keyboard')),
-      feedback: rect(document.getElementById('wordFeedback')),
-      score: rect(document.getElementById('scoreHint'))
     };
   });
 }
@@ -512,15 +397,6 @@ async function testCriticalTiles(page, { expectShake = true } = {}) {
   return state;
 }
 
-function assertSameKeyboardRect(before, after, label) {
-  for (const key of ['top', 'left', 'width', 'height']) {
-    assert.ok(
-      Math.abs(after.keyboard[key] - before.keyboard[key]) <= 0.75,
-      `${label}: keyboard ${key} moved ${before.keyboard[key]} -> ${after.keyboard[key]}`
-    );
-  }
-}
-
 async function testCriticalOnsetDuringEntrance(page) {
   await page.waitForFunction(() => document.getElementById('gameScreen').classList.contains('screen-critical'));
 
@@ -580,105 +456,24 @@ async function run() {
   }
 
   try {
-    await test('game screen has no native text entry and exposes accessible keyboard controls', async () => {
+    await test('game exposes a native text input and no custom keyboard or reactions', async () => {
       const page = await openGame(browser, server.origin);
       try {
         const info = await page.evaluate(() => {
-          const word = document.getElementById('wordDisplay');
-          const keys = [...document.querySelectorAll('#gameKeyboard .word-key')];
-          return {
-            editableCount: document.querySelectorAll('#gameScreen input, #gameScreen textarea, #gameScreen [contenteditable="true"]').length,
-            oldInput: !!document.getElementById('wordInput'),
-            letterKeys: document.querySelectorAll('#gameKeyboard .word-key[data-key]').length,
-            backspaceKeys: document.querySelectorAll('#gameKeyboard .word-key[data-action="backspace"]').length,
-            totalKeys: keys.length,
-            unlabeledKeys: keys.filter(key => !key.getAttribute('aria-label')).length,
-            submitLabel: document.getElementById('submitWordBtn').getAttribute('aria-label'),
-            wordRole: word.getAttribute('role'),
-            wordTabIndex: word.getAttribute('tabindex'),
-            wordDescribedBy: word.getAttribute('aria-describedby'),
-            liveRegion: document.getElementById('wordDisplayAnnounce').getAttribute('aria-live'),
-            activeId: document.activeElement.id
-          };
+          const input = document.getElementById('wordInput');
+          return { type: input.type, form: input.form?.id, labelled: !!input.labels?.length,
+            help: input.getAttribute('aria-describedby'), keyboard: !!document.querySelector('#gameKeyboard, .word-key'),
+            reactions: !!document.querySelector('#gameReactions, .reaction-btn') };
         });
-
-        assert.equal(info.editableCount, 0, 'game screen must contain no editable field');
-        assert.equal(info.oldInput, false, 'old textbox #wordInput must be gone');
-        assert.equal(info.letterKeys, 27, 'expected 26 letters plus hyphen');
-        assert.equal(info.backspaceKeys, 1);
-        assert.equal(info.totalKeys, 28);
-        assert.equal(info.unlabeledKeys, 0, 'every key needs an aria-label');
-        assert.equal(info.submitLabel, 'Submit word');
-        assert.equal(info.wordRole, 'group');
-        assert.equal(info.wordTabIndex, '0');
-        assert.equal(info.wordDescribedBy, 'wordInputHelp');
-        assert.equal(info.liveRegion, 'polite');
-        assert.equal(info.activeId, 'wordDisplay', 'round start should focus the non-editable display');
+        assert.equal(info.type, 'text');
+        assert.equal(info.form, 'wordForm');
+        assert.equal(info.labelled, true);
+        assert.match(info.help, /wordInputHelp/);
+        assert.equal(info.keyboard, false);
+        assert.equal(info.reactions, false);
         assert.deepEqual(page.pageErrors, []);
-
-        await page.screenshot(path.join(SCREENSHOTS, 'game-phone-390x844.png'));
-      } finally {
-        await page.close();
-      }
-    });
-
-    await test('on-screen keyboard uses the iOS rows with dash left and a wide backspace right', async () => {
-      const page = await openGame(browser, server.origin, { width: 390, height: 844 });
-      try {
-        const layout = await readKeyboardLayout(page);
-        assert.equal(layout.rows.length, 3);
-        assert.deepEqual(layout.rows[0].map(key => key.key), ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P']);
-        assert.deepEqual(layout.rows[1].map(key => key.key), ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L']);
-        assert.deepEqual(layout.rows[2].map(key => key.key), ['-', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', null]);
-        assert.equal(layout.rows[2][8].action, 'backspace');
-        assert.equal(layout.rows[2][8].label, 'Delete last letter');
-        assert.equal(layout.rows[2][8].rect.width > layout.rows[2][1].rect.width * 1.2, true,
-          'backspace must be visibly wider than a letter key');
-        assert.equal(layout.rows[2][0].rect.left < layout.rows[2][1].rect.left, true,
-          'dash must be the leftmost key in the bottom row');
-        assert.equal(layout.rows[2][8].rect.left > layout.rows[2][7].rect.right, true,
-          'backspace must be the rightmost key in the bottom row');
-
-        for (const key of layout.rows.flat()) {
-          assert.ok(key.rect.height >= 46 && key.rect.height <= 52,
-            `${key.label} height ${key.rect.height} should be an iOS-like 46-52px at 390px width`);
-          assert.ok(key.label, 'every key needs an accessible name');
-        }
-
-        const geometry = await controlGeometry(page);
-        assert.deepEqual(geometry.clipped, [], `clipped keyboard controls: ${JSON.stringify(geometry.clipped)}`);
-        assert.deepEqual(geometry.covered, [], `covered keyboard controls: ${JSON.stringify(geometry.covered)}`);
-        await page.screenshot(path.join(SCREENSHOTS, 'game-ios-keyboard-390x844.png'));
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
-    });
-
-    await test('keyboard sits at the bottom; submit and reactions stack directly above it', async () => {
-      const page = await openGame(browser, server.origin, { width: 390, height: 844 });
-      try {
-        const order = await readVerticalOrder(page);
-        const contentBottom = Math.max(
-          order.answer.bottom,
-          order.timer.bottom,
-          order.feedback.bottom,
-          order.score.bottom
-        );
-        assert.ok(contentBottom <= order.reactions.top + 0.5,
-          `answer/timer content must stay above reactions: ${contentBottom} > ${order.reactions.top}`);
-        assert.ok(order.reactions.bottom <= order.submit.top + 0.5,
-          `reactions must stay above submit: ${order.reactions.bottom} > ${order.submit.top}`);
-        assert.ok(order.submit.bottom <= order.keyboard.top + 0.5,
-          `submit must stay above the keyboard: ${order.submit.bottom} > ${order.keyboard.top}`);
-        assert.ok(Math.abs(order.keyboard.bottom - order.contentBottom) <= 0.75,
-          `keyboard must end flush with the bottom safe area: ${order.keyboard.bottom} vs ${order.contentBottom}`);
-        assert.ok(order.keyboard.bottom <= order.innerHeight + 0.5);
-        assert.ok(order.submit.width > 0 && order.reactions.width > 0);
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+        await page.screenshot(path.join(SCREENSHOTS, 'game-native-input-390x844.png'));
+      } finally { await page.close(); }
     });
 
     await test('scoreboard lists named opponents in score order and updates on restore', async () => {
@@ -807,421 +602,93 @@ async function run() {
       }
     });
 
-    await test('on-screen keyboard types, deletes, supports hyphen, and submits', async () => {
+    await test('native typing, selection, delete, hyphen and Enter submit exactly once', async () => {
       const page = await openGame(browser, server.origin);
       try {
-        // Real hit-testable pointer clicks for letters, delete and submit.
-        await page.pointerClick('[aria-label="Letter A"]');
-        await page.pointerClick('[aria-label="Letter R"]');
-        await page.pointerClick('[aria-label="Letter T"]');
+        await page.focus('#wordInput');
+        await typeWord(page, 'axxt');
+        await page.evaluate(() => document.getElementById('wordInput').setSelectionRange(1, 3));
+        await page._send('Input.insertText', { text: 'r' });
         assert.equal(await wordValue(page), 'ART');
-
-        await page.pointerClick('[aria-label="Delete last letter"]');
-        assert.equal(await wordValue(page), 'AR');
-        assert.equal(
-          await page.evaluate(() => document.activeElement.id),
-          'wordDisplay',
-          'real pointer delete must also return focus to the answer display'
-        );
-        await page.pointerClick('[aria-label="Letter T"]');
-        assert.equal(await wordValue(page), 'ART');
-
-        await page.pointerClick('[aria-label="Hyphen"]');
+        await page.evaluate(() => {
+          const input = document.getElementById('wordInput');
+          input.setSelectionRange(input.value.length, input.value.length);
+        });
+        await page.press('-');
         assert.equal(await wordValue(page), 'ART-');
-        await page.pointerClick('[aria-label="Delete last letter"]');
-        assert.equal(await wordValue(page), 'ART');
-
-        await page.pointerClick('#submitWordBtn');
-        const emits = await emitted(page);
-        assert.equal(emits.filter(item => item.event === 'submitWord').length, 1);
-        assert.deepEqual(
-          emits.find(item => item.event === 'submitWord').data,
-          { word: 'art', matchId: UI_MATCH_ID, round: 1 }
-        );
-
-        const after = await page.evaluate(() => ({
-          disabledKeys: [...document.querySelectorAll('#gameKeyboard .word-key')].every(key => key.disabled),
-          disabledSubmit: document.getElementById('submitWordBtn').disabled,
-          activeId: document.activeElement.id,
-          feedback: document.getElementById('wordFeedback').textContent
-        }));
-        assert.equal(after.disabledKeys, true);
-        assert.equal(after.disabledSubmit, true);
-        assert.equal(after.activeId, 'wordDisplay');
-        assert.match(after.feedback, /Word sent/);
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
-    });
-
-    for (const pointerMethod of ['pointerClick', 'tap']) {
-      await test(`mixed ${pointerMethod} key + hardware typing submits once without spurious letters`, async () => {
-        const page = await openGame(browser, server.origin);
-        try {
-          // Real CDP mouse/touch click, not element.click(): this must focus
-          // the letter button first, then our app should hand focus back.
-          await page[pointerMethod]('[aria-label="Letter A"]');
-
-          const afterClick = await page.evaluate(() => ({
-            word: document.getElementById('wordDisplayValue').textContent.trim(),
-            activeId: document.activeElement.id,
-            activeLabel: document.activeElement.getAttribute && document.activeElement.getAttribute('aria-label')
-          }));
-          assert.equal(afterClick.word, 'A');
-          assert.equal(
-            afterClick.activeId,
-            'wordDisplay',
-            `${pointerMethod} should return focus to the non-editable answer display (active: ${afterClick.activeId || afterClick.activeLabel})`
-          );
-
-          await page.press('r');
-          await page.press('t');
-          assert.equal(await wordValue(page), 'ART');
-          assert.equal(
-            await page.evaluate(() => document.activeElement.id),
-            'wordDisplay',
-            'hardware letters should continue while the answer display keeps focus'
-          );
-
-          await page.press('Enter');
-          const submits = (await emitted(page)).filter(item => item.event === 'submitWord');
-          assert.equal(submits.length, 1, 'hardware Enter must submit, not re-activate the letter key');
-          assert.deepEqual(submits[0].data, { word: 'art', matchId: UI_MATCH_ID, round: 1 });
-          assert.equal(await wordValue(page), 'ART', 'Enter must not append the pointer-clicked letter again');
-          assert.deepEqual(page.pageErrors, []);
-        } finally {
-          await page.close();
-        }
-      });
-    }
-
-    await test('native keyboard Tab/Space/Enter on a letter button keeps button focus and activates it once', async () => {
-      const page = await openGame(browser, server.origin);
-      try {
-        // The requested vertical order places reactions and submit before the
-        // keyboard in the tab sequence too. Walk Tab until the first letter key.
-        let firstFocus = null;
-        for (let i = 0; i < 20; i += 1) {
-          await page.press('Tab');
-          firstFocus = await page.evaluate(() => ({
-            id: document.activeElement.id,
-            label: document.activeElement.getAttribute && document.activeElement.getAttribute('aria-label')
-          }));
-          if (firstFocus.label === 'Letter Q') break;
-        }
-        assert.equal(firstFocus.id, '', 'focus should leave the answer display');
-        assert.equal(firstFocus.label, 'Letter Q', 'Tab must reach the first on-screen letter');
-
-        await page.press(' ');
-        assert.equal(await wordValue(page), 'Q');
-        assert.equal(
-          await page.evaluate(() => document.activeElement.getAttribute && document.activeElement.getAttribute('aria-label')),
-          'Letter Q',
-          'Space activation must keep focus on the letter button'
-        );
-
-        await page.press('Enter');
-        assert.equal(await wordValue(page), 'QQ', 'Enter activation must add exactly one letter');
-        assert.equal(
-          await page.evaluate(() => document.activeElement.getAttribute && document.activeElement.getAttribute('aria-label')),
-          'Letter Q',
-          'Enter activation must keep focus on the letter button for accessible semantics'
-        );
-
-        // Programmatic/AT-style activation (detail 0, no pointer origin) must
-        // also keep focus on the activated button.
-        await page.evaluate(() => document.querySelector('[aria-label="Letter Q"]').click());
-        assert.equal(await wordValue(page), 'QQQ');
-        assert.equal(
-          await page.evaluate(() => document.activeElement.getAttribute && document.activeElement.getAttribute('aria-label')),
-          'Letter Q',
-          'AT-style activation must keep focus on the letter button'
-        );
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
-    });
-
-    await test('modifiers, IME composition and editable fields do not type into the answer', async () => {
-      const page = await openGame(browser, server.origin);
-      try {
-        for (const modifiers of [1, 2, 4]) {
-          await page.press('a', { modifiers });
-        }
-        assert.equal(
-          await page.evaluate(() => document.getElementById('wordDisplay').classList.contains('empty')),
-          true,
-          'Alt/Ctrl/Meta shortcuts must not append letters'
-        );
-
-        const ime = await page.evaluate(() => {
-          const target = document.activeElement;
-          const event = new KeyboardEvent('keydown', {
-            key: 'z',
-            bubbles: true,
-            cancelable: true,
-            isComposing: true
-          });
-          if (!event.isComposing) {
-            Object.defineProperty(event, 'isComposing', { value: true });
-          }
-          target.dispatchEvent(event);
-          return {
-            composing: event.isComposing,
-            empty: document.getElementById('wordDisplay').classList.contains('empty')
-          };
-        });
-        assert.equal(ime.composing, true);
-        assert.equal(ime.empty, true, 'IME composition must not append text');
-
-        await page.evaluate(() => {
-          const input = document.createElement('input');
-          input.id = '__editableProbe';
-          input.style.cssText = 'position:fixed;left:0;top:0;width:12px;opacity:0;';
-          document.getElementById('gameScreen').appendChild(input);
-          input.focus();
-        });
-        await page.press('x');
-        const editable = await page.evaluate(() => ({
-          empty: document.getElementById('wordDisplay').classList.contains('empty'),
-          inputValue: document.getElementById('__editableProbe').value,
-          activeId: document.activeElement.id
-        }));
-        assert.equal(editable.empty, true, 'editable targets must not fall through into the game answer');
-        assert.equal(editable.inputValue, 'x');
-        assert.equal(editable.activeId, '__editableProbe');
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
-    });
-
-    await test('hardware typing, Delete/Backspace, and Enter work', async () => {
-      const page = await openGame(browser, server.origin);
-      try {
-        await page.press('a');
-        await page.press('r');
-        await page.press('t');
-        assert.equal(await wordValue(page), 'ART');
-
         await page.press('Backspace');
-        assert.equal(await wordValue(page), 'AR');
-        await page.press('t');
         assert.equal(await wordValue(page), 'ART');
-
-        await page.press('Delete');
-        assert.equal(await wordValue(page), 'AR');
-        await page.press('t');
-        assert.equal(await wordValue(page), 'ART');
-
-        // Non-dictionary characters must not corrupt the word.
-        await page.press('1');
-        await page.press('!');
-        assert.equal(await wordValue(page), 'ART');
-
         await page.press('Enter');
         const submits = (await emitted(page)).filter(item => item.event === 'submitWord');
-        assert.equal(submits.length, 1);
-        assert.deepEqual(
-          submits[0].data,
-          { word: 'art', matchId: UI_MATCH_ID, round: 1 }
-        );
+        assert.deepEqual(submits.map(item => item.data), [{ word: 'art', matchId: UI_MATCH_ID, round: 1 }]);
+        assert.equal(await page.evaluate(() => document.getElementById('wordInput').disabled), true);
         assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+      } finally { await page.close(); }
     });
 
-    await test('validation keeps existing min-length/dictionary rules and preserves entry', async () => {
+    await test('validation preserves entry, enforces pair and dictionary, then permits retry', async () => {
       const page = await openGame(browser, server.origin);
       try {
-        const keyboardTopBefore = await page.evaluate(() => document.querySelector('.game-keyboard').getBoundingClientRect().top);
-
         await page.click('#submitWordBtn');
-        assert.match(await feedback(page), /Type a word first/);
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
-
-        await page.click('[aria-label="Letter A"]');
-        await page.click('[aria-label="Letter T"]');
-        await page.click('#submitWordBtn');
-        assert.match(await feedback(page), /at least 3 letters/);
-        assert.equal(await wordValue(page), 'AT');
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
-
-        const keyboardTopAfter = await page.evaluate(() => document.querySelector('.game-keyboard').getBoundingClientRect().top);
-        assert.ok(Math.abs(keyboardTopAfter - keyboardTopBefore) <= 0.75,
-          `keyboard moved when validation feedback appeared: ${keyboardTopBefore} -> ${keyboardTopAfter}`);
-        const feedbackVisibility = await page.evaluate(() => {
-          const el = document.getElementById('wordFeedback');
-          const style = getComputedStyle(el);
-          return {
-            display: style.display,
-            height: el.getBoundingClientRect().height,
-            color: style.color
-          };
-        });
-        assert.notEqual(feedbackVisibility.display, 'none', 'validation feedback must be visible');
-        assert.ok(feedbackVisibility.height > 0, 'validation feedback must occupy its fixed line');
-        assert.equal(feedbackVisibility.color, 'rgb(255, 90, 90)', 'error feedback must use the error color');
-
-        await resetRound(page);
-        await page.click('[aria-label="Letter A"]');
-        await page.click('[aria-label="Letter B"]');
-        await page.click('[aria-label="Letter T"]');
-        await page.click('#submitWordBtn');
-        assert.match(await feedback(page), /not in dictionary/);
-        assert.equal(await wordValue(page), 'ABT');
-
-        await resetRound(page);
-        await page.click('[aria-label="Letter B"]');
-        await page.click('[aria-label="Letter A"]');
-        await page.click('[aria-label="Letter T"]');
-        await page.click('#submitWordBtn');
-        assert.match(await feedback(page), /start with A/i);
-        assert.equal(await wordValue(page), 'BAT');
-
-        await page.click('[aria-label="Delete last letter"]');
-        await page.click('[aria-label="Delete last letter"]');
-        await page.click('[aria-label="Delete last letter"]');
-        await page.click('[aria-label="Letter A"]');
-        await page.click('[aria-label="Letter R"]');
-        await page.click('[aria-label="Letter C"]');
-        await page.click('#submitWordBtn');
-        assert.match(await feedback(page), /end with T/i);
-        assert.equal(await wordValue(page), 'ARC');
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
-
-        await resetRound(page);
-        await page.click('[aria-label="Letter A"]');
-        await page.click('[aria-label="Letter R"]');
-        await page.click('[aria-label="Letter T"]');
-        await page.click('#submitWordBtn');
-        const submits = (await emitted(page)).filter(item => item.event === 'submitWord');
-        assert.equal(submits.length, 1);
-        assert.deepEqual(
-          submits[0].data,
-          { word: 'art', matchId: UI_MATCH_ID, round: 2 }
-        );
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
-    });
-
-    await test('20-character cap still applies without submitting malformed input', async () => {
-      const page = await openGame(browser, server.origin);
-      try {
-        for (let i = 0; i < 21; i += 1) await page.press('a');
-        assert.equal((await wordValue(page)).length, 20);
-        assert.match(await feedback(page), /Maximum 20 characters/);
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
-        assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
-    });
-
-    await test('client-side category filter rejects before sending and allows retry', async () => {
-      const page = await openGame(browser, server.origin);
-      try {
-        await page.evaluate(() => {
-          window.__socket.fire('categoriesUpdated', {
-            categories: {
-              noun_adj_verb: false,
-              countries: false,
-              us_states: false,
-              us_cities: false
-            }
-          });
-        });
-        for (const letter of ['A', 'R', 'T']) {
-          await page.click(`[aria-label="Letter ${letter}"]`);
+        assert.match(await feedback(page), /Type a word first/i);
+        for (const [word, message] of [['at', /at least 3 letters/i], ['abt', /not in dictionary/i],
+          ['bat', /start with A/i], ['arc', /end with T/i]]) {
+          await page.evaluate(() => document.getElementById('wordInput').select());
+          await page._send('Input.insertText', { text: word });
+          await page.click('#submitWordBtn');
+          assert.match(await feedback(page), message);
+          assert.equal(await wordValue(page), word.toUpperCase());
+          assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
         }
-        await page.click('#submitWordBtn');
-        assert.match(await feedback(page), /selected categories/i);
-        assert.equal(await wordValue(page), 'ART', 'rejected category word must stay editable');
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
-        assert.equal(
-          await page.evaluate(() => [...document.querySelectorAll('#gameKeyboard .word-key')].every(key => !key.disabled)),
-          true,
-          'category rejection must re-enable the keyboard'
-        );
-
-        await page.evaluate(() => {
-          window.__socket.fire('categoriesUpdated', {
-            categories: {
-              noun_adj_verb: true,
-              countries: true,
-              us_states: true,
-              us_cities: true
-            }
-          });
-        });
-        await page.click('#submitWordBtn');
-        const submits = (await emitted(page)).filter(item => item.event === 'submitWord');
-        assert.equal(submits.length, 1);
-        assert.deepEqual(submits[0].data, { word: 'art', matchId: UI_MATCH_ID, round: 1 });
+        await page.focus('#wordInput');
+        await page.evaluate(() => document.getElementById('wordInput').select());
+        await page._send('Input.insertText', { text: 'art' });
+        await page.press('Enter');
+        assert.deepEqual((await emitted(page)).filter(item => item.event === 'submitWord').map(item => item.data),
+          [{ word: 'art', matchId: UI_MATCH_ID, round: 1 }]);
         assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+      } finally { await page.close(); }
     });
 
-    await test('category rejection re-enables input and preserves the typed word', async () => {
+    await test('category rejection preserves native input and retry succeeds', async () => {
       const page = await openGame(browser, server.origin);
       try {
-        await page.click('[aria-label="Letter A"]');
-        await page.click('[aria-label="Letter R"]');
-        await page.click('[aria-label="Letter T"]');
-        await page.click('#submitWordBtn');
-        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 1);
-
-        await page.evaluate(() => {
-          window.__socket.fire('error', {
-            code: 'category_mismatch',
-            message: 'Word does not match the selected categories'
-          });
-        });
-        await page.waitForTimeout(100);
-
-        const recovered = await page.evaluate(() => ({
-          word: document.getElementById('wordDisplayValue').textContent.trim(),
-          keysEnabled: [...document.querySelectorAll('#gameKeyboard .word-key')].every(key => !key.disabled),
-          submitEnabled: !document.getElementById('submitWordBtn').disabled,
-          activeId: document.activeElement.id,
-          feedback: document.getElementById('wordFeedback').textContent
+        await page.evaluate(() => window.__socket.fire('categoriesUpdated', { categories: {
+          noun_adj_verb: false, countries: false, us_states: false, us_cities: false
+        } }));
+        await typeWord(page, 'art');
+        await page.press('Enter');
+        assert.match(await feedback(page), /selected categories/i);
+        assert.equal(await wordValue(page), 'ART');
+        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
+        assert.equal(await page.evaluate(() => document.getElementById('wordInput').disabled), false);
+        await page.evaluate(() => window.__socket.fire('categoriesUpdated', { categories: {
+          noun_adj_verb: true, countries: true, us_states: true, us_cities: true
+        } }));
+        await page.focus('#wordInput');
+        await page.press('Enter');
+        assert.deepEqual((await emitted(page)).filter(item => item.event === 'submitWord').map(item => item.data),
+          [{ word: 'art', matchId: UI_MATCH_ID, round: 1 }]);
+        await page.evaluate(() => window.__socket.fire('error', {
+          code: 'category_mismatch', message: 'Word does not match the selected categories'
         }));
-        assert.equal(recovered.word, 'ART');
-        assert.equal(recovered.keysEnabled, true);
-        assert.equal(recovered.submitEnabled, true);
-        assert.equal(recovered.activeId, 'wordDisplay');
-        assert.match(recovered.feedback, /selected categories/);
+        await page.waitForTimeout(100);
+        assert.equal(await wordValue(page), 'ART');
+        assert.equal(await page.evaluate(() => document.getElementById('wordInput').disabled), false);
+        assert.match(await feedback(page), /selected categories/i);
         assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+      } finally { await page.close(); }
     });
 
-    await test('timer expiry disables input without changing scoring', async () => {
+    await test('timer expiry disables input without sending', async () => {
       const page = await openGame(browser, server.origin, { deadlineMs: 1100, waitMs: 1500 });
       try {
-        const state = await page.evaluate(() => ({
-          keysDisabled: [...document.querySelectorAll('#gameKeyboard .word-key')].every(key => key.disabled),
-          submitDisabled: document.getElementById('submitWordBtn').disabled,
-          feedback: document.getElementById('wordFeedback').textContent,
-          emits: window.__socketEmits
-        }));
-        assert.equal(state.keysDisabled, true);
-        assert.equal(state.submitDisabled, true);
-        assert.match(state.feedback, /Time's up/);
-        assert.equal(state.emits.filter(item => item.event === 'submitWord').length, 0);
+        assert.equal(await page.evaluate(() => document.getElementById('wordInput').disabled), true);
+        assert.equal(await page.evaluate(() => document.getElementById('submitWordBtn').disabled), true);
+        assert.match(await feedback(page), /Time's up/);
+        assert.equal((await emitted(page)).filter(item => item.event === 'submitWord').length, 0);
         assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+      } finally { await page.close(); }
     });
 
     await test('both pair letters stay visible through the low-timer shake', async () => {
@@ -1281,13 +748,10 @@ async function run() {
       try {
         assert.equal(await page.evaluate(() => document.body.classList.contains('comfort-mode')), true);
         await testCriticalTiles(page, { expectShake: false });
-        const beforeChips = await controlGeometry(page);
         await addSubmissionChips(page, 8);
         const geometry = await controlGeometry(page);
         assert.deepEqual(geometry.clipped, [], `clipped controls: ${JSON.stringify(geometry.clipped)}`);
         assert.ok(geometry.feedbackRect.height > 0, 'feedback line must remain visible in Comfort Mode');
-        assert.ok(Math.abs(geometry.keyboardTop - beforeChips.keyboardTop) <= 0.75,
-          `Comfort Mode keyboard moved when submissions arrived: ${beforeChips.keyboardTop} -> ${geometry.keyboardTop}`);
         await page.screenshot(path.join(SCREENSHOTS, 'critical-shake-comfort-320x568.png'));
         assert.deepEqual(page.pageErrors, []);
       } finally {
@@ -1309,34 +773,29 @@ async function run() {
       }
     });
 
-    await test('high-contrast mode keeps the keyboard controls and critical tiles legible', async () => {
-      const page = await openGame(browser, server.origin, {
-        width: 320,
-        height: 568,
-        deadlineMs: 5000,
-        contrast: true
-      });
+    await test('high-contrast mode keeps native input and critical tiles legible', async () => {
+      const page = await openGame(browser, server.origin, { width: 320, height: 568, deadlineMs: 5000, contrast: true });
       try {
-        const contrastState = await page.evaluate(() => {
-          const display = getComputedStyle(document.getElementById('wordDisplay'));
-          const key = getComputedStyle(document.querySelector('.word-key'));
-          return {
-            displayBorder: display.borderTopColor,
-            keyBorder: key.borderTopColor,
-            keyBackground: key.backgroundColor
+        const style = await page.evaluate(() => {
+          const input = document.getElementById('wordInput');
+          const css = getComputedStyle(input);
+          const luminance = value => {
+            const channels = value.match(/\d+/g).slice(0, 3).map(Number).map(channel => {
+              const normalized = channel / 255;
+              return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
           };
+          const levels = [luminance(css.color), luminance(css.backgroundColor)].sort((a, b) => b - a);
+          return { border: css.borderTopColor, width: input.getBoundingClientRect().width,
+            contrast: (levels[0] + 0.05) / (levels[1] + 0.05) };
         });
-        assert.equal(contrastState.displayBorder, 'rgb(255, 255, 255)');
-        assert.equal(contrastState.keyBorder, 'rgb(255, 255, 255)');
-        assert.equal(contrastState.keyBackground, 'rgb(0, 0, 0)');
+        assert.ok(style.width > 0);
+        assert.ok(style.border);
+        assert.ok(style.contrast >= 4.5, `input text contrast is ${style.contrast}`);
         await testCriticalTiles(page);
-        const geometry = await controlGeometry(page);
-        assert.deepEqual(geometry.clipped, [], `high-contrast controls clipped: ${JSON.stringify(geometry.clipped)}`);
-        assert.deepEqual(geometry.covered, [], `high-contrast controls covered: ${JSON.stringify(geometry.covered)}`);
         assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+      } finally { await page.close(); }
     });
 
     await test('a same-round reconnect preserves a partially typed answer', async () => {
@@ -1459,80 +918,35 @@ async function run() {
 
     const eightPlayers = Array.from({ length: 8 }, (_, index) => `Player${index + 1}`);
     for (const viewport of VIEWPORTS) {
-      await test(`viewport ${viewport.name}: 8-player HUD fits, keyboard is stationary, no page scroll`, async () => {
-        const page = await openGame(browser, server.origin, {
-          width: viewport.width,
-          height: viewport.height,
-          deadlineMs: 6000,
-          playerNames: eightPlayers,
-          submittedOpponents: 7
-        });
+      await test(`viewport ${viewport.name}: native controls remain reachable without horizontal overflow`, async () => {
+        const page = await openGame(browser, server.origin, { ...viewport, deadlineMs: 9000,
+          playerNames: eightPlayers, submittedOpponents: 7 });
         try {
-          const before = await controlGeometry(page);
-          assert.equal(before.htmlOverflow, 'hidden');
-          assert.equal(before.bodyOverflow, 'hidden');
-          assert.equal(before.gamePosition, 'fixed');
-          assert.ok(before.docScrollHeight <= before.innerHeight + 1, `document scroll height ${before.docScrollHeight} > ${before.innerHeight}`);
-          assert.ok(before.docScrollWidth <= before.innerWidth + 1, `document scroll width ${before.docScrollWidth} > ${before.innerWidth}`);
-          assert.deepEqual(before.clipped, [], `clipped controls: ${JSON.stringify(before.clipped)}`);
-          assert.deepEqual(before.outsideSafeArea, [], `controls outside safe-area content box: ${JSON.stringify(before.outsideSafeArea)}`);
-          assert.deepEqual(before.covered, [], `controls covered at their center: ${JSON.stringify(before.covered)}`);
-          assert.ok(before.feedbackRect.height > 0, 'feedback must be visible');
+          for (const selector of ['#wordInput', '#submitWordBtn']) {
+            await page._hitTarget(selector);
+          }
+          const state = await page.evaluate(() => ({
+            scrollWidth: document.documentElement.scrollWidth, width: document.documentElement.clientWidth,
+            inputEnabled: !document.getElementById('wordInput').disabled
+          }));
+          assert.ok(state.scrollWidth <= state.width + 1, JSON.stringify(state));
+          assert.equal(state.inputEnabled, true);
           await page.screenshot(path.join(SCREENSHOTS, `game-8players-${viewport.name}.png`));
-
-          // A long validation message must be clipped to its fixed-height line,
-          // never push the keyboard.
-          await page.evaluate(() => {
-            setWordFeedback('A deliberately long validation message that must not move the on-screen keyboard', 'error');
-          });
-          await page.waitForTimeout(80);
-          const afterFeedback = await controlGeometry(page);
-          assertSameKeyboardRect(before, afterFeedback, 'feedback text change');
-          assert.deepEqual(afterFeedback.clipped, [], `clipped controls after feedback: ${JSON.stringify(afterFeedback.clipped)}`);
-
-          await page.waitForFunction(() => document.getElementById('gameScreen').classList.contains('screen-critical'));
-          const afterTimer = await controlGeometry(page);
-          assertSameKeyboardRect(before, afterTimer, 'critical timer');
-          assert.deepEqual(afterTimer.clipped, [], `clipped controls during critical timer: ${JSON.stringify(afterTimer.clipped)}`);
-
-          await page.evaluate(() => {
-            window.scrollTo(0, 9999);
-            document.documentElement.scrollTop = 9999;
-            document.body.scrollTop = 9999;
-          });
-          await page.waitForTimeout(50);
-          const afterScroll = await controlGeometry(page);
-          assert.equal(afterScroll.scrollY, 0, 'game viewport must not scroll vertically');
-          assert.equal(afterScroll.scrollX, 0, 'game viewport must not scroll horizontally');
-          assert.deepEqual(afterScroll.clipped, [], `clipped controls after scroll attempt: ${JSON.stringify(afterScroll.clipped)}`);
-
           assert.deepEqual(page.pageErrors, []);
-        } finally {
-          await page.close();
-        }
+        } finally { await page.close(); }
       });
     }
 
-    await test('viewport 2-player HUD fits and keeps the keyboard stationary', async () => {
-      const page = await openGame(browser, server.origin, {
-        width: 320,
-        height: 568,
-        playerNames: ['Tester', 'Opponent'],
-        submittedOpponents: 1
-      });
+    await test('320px two-player HUD and input remain reachable', async () => {
+      const page = await openGame(browser, server.origin, { width: 320, height: 568,
+        playerNames: ['Tester', 'Opponent'], submittedOpponents: 1 });
       try {
-        const before = await controlGeometry(page);
-        assert.deepEqual(before.clipped, []);
-        assert.deepEqual(before.outsideSafeArea, []);
-        assert.deepEqual(before.covered, []);
-        await page.waitForFunction(() => document.getElementById('gameScreen').classList.contains('screen-critical'));
-        const after = await controlGeometry(page);
-        assertSameKeyboardRect(before, after, '2-player critical timer');
-        assert.deepEqual(after.clipped, []);
+        await page._hitTarget('#wordInput');
+        await page._hitTarget('#submitWordBtn');
+        const board = await readScoreboard(page);
+        assert.equal(board.opponents.length, 1);
         assert.deepEqual(page.pageErrors, []);
-      } finally {
-        await page.close();
-      }
+      } finally { await page.close(); }
     });
 
     await test('lobby/help/results retain normal document scrolling', async () => {
@@ -1577,111 +991,34 @@ async function run() {
         assert.equal(result.gameActive, false);
         assert.equal(result.gameDisplay, 'none');
         assert.notEqual(result.gamePosition, 'fixed');
-        assert.notEqual(result.htmlOverflow, 'hidden');
-        assert.notEqual(result.bodyOverflow, 'hidden');
+        const resultScroll = await gamePage.evaluate(() => {
+          const screen = document.getElementById('resultScreen');
+          return { overflow: getComputedStyle(screen).overflowY, client: screen.clientHeight,
+            scroll: screen.scrollHeight };
+        });
+        assert.match(resultScroll.overflow, /auto|scroll/);
         assert.deepEqual(gamePage.pageErrors, []);
       } finally {
         await gamePage.close();
       }
     });
 
-    await test('viewport-fit and safe-area insets are applied without clipping controls', async () => {
-      const portrait = await browser.newPage({
-        width: 390,
-        height: 844,
-        origin: server.origin,
-        safeArea: { top: 47, right: 0, bottom: 34, left: 0 }
-      });
-      try {
-        await portrait.goto(server.origin + '/');
-        await portrait.waitForFunction(() => window.__socket && document.getElementById('wordDisplay'));
-        const meta = await portrait.evaluate(() => document.querySelector('meta[name="viewport"]').content);
-        assert.match(meta, /viewport-fit=cover/);
-        await firePlayingState(portrait, {
-          deadlineMs: 10000,
-          playerNames: Array.from({ length: 8 }, (_, index) => `Player${index + 1}`),
-          submittedOpponents: 7
-        });
-        await portrait.waitForTimeout(1000);
-        const portraitState = await portrait.evaluate(() => {
-          const game = document.getElementById('gameScreen');
-          const style = getComputedStyle(game);
-          return {
-            paddingTop: parseFloat(style.paddingTop),
-            paddingBottom: parseFloat(style.paddingBottom),
-            height: game.getBoundingClientRect().height,
-            innerHeight,
-            active: game.classList.contains('active')
-          };
-        });
-        assert.equal(portraitState.active, true);
-        assert.ok(portraitState.paddingTop >= 47, `top safe area not applied: ${portraitState.paddingTop}`);
-        assert.ok(portraitState.paddingBottom >= 34, `bottom safe area not applied: ${portraitState.paddingBottom}`);
-        assert.ok(portraitState.height <= portraitState.innerHeight + 1);
-        const portraitKeyboardTop = await portrait.evaluate(() => document.querySelector('.game-keyboard').getBoundingClientRect().top);
-        const portraitGeometry = await controlGeometry(portrait);
-        assert.ok(Math.abs(portraitGeometry.keyboardTop - portraitKeyboardTop) <= 0.75,
-          `portrait safe-area keyboard moved: ${portraitKeyboardTop} -> ${portraitGeometry.keyboardTop}`);
-        assert.deepEqual(portraitGeometry.clipped, [], `portrait safe-area clipped: ${JSON.stringify(portraitGeometry.clipped)}`);
-        assert.deepEqual(portraitGeometry.outsideSafeArea, [],
-          `portrait controls outside safe-area content: ${JSON.stringify(portraitGeometry.outsideSafeArea)}`);
-        assert.deepEqual(portraitGeometry.covered, [], `portrait controls covered: ${JSON.stringify(portraitGeometry.covered)}`);
-        const portraitOrder = await readVerticalOrder(portrait);
-        assert.equal(portraitOrder.paddingBottom >= 34, true,
-          `portrait bottom safe area not applied: ${portraitOrder.paddingBottom}`);
-        assert.ok(Math.abs(portraitOrder.keyboard.bottom - portraitOrder.contentBottom) <= 0.75,
-          `portrait keyboard must be flush to the safe area: ${portraitOrder.keyboard.bottom} vs ${portraitOrder.contentBottom}`);
-        assert.ok(portraitOrder.submit.bottom <= portraitOrder.keyboard.top + 0.5);
-        assert.ok(portraitOrder.reactions.bottom <= portraitOrder.submit.top + 0.5);
-        assert.deepEqual(portrait.pageErrors, []);
-      } finally {
-        await portrait.close();
-      }
-
-      const landscape = await browser.newPage({
-        width: 568,
-        height: 320,
-        origin: server.origin,
-        safeArea: { top: 0, right: 44, bottom: 21, left: 44 }
-      });
-      try {
-        await landscape.goto(server.origin + '/');
-        await landscape.waitForFunction(() => window.__socket && document.getElementById('wordDisplay'));
-        await firePlayingState(landscape, {
-          deadlineMs: 10000,
-          playerNames: Array.from({ length: 8 }, (_, index) => `Player${index + 1}`),
-          submittedOpponents: 7
-        });
-        await landscape.waitForTimeout(1000);
-        const landscapeState = await landscape.evaluate(() => {
-          const style = getComputedStyle(document.getElementById('gameScreen'));
-          return {
-            paddingLeft: parseFloat(style.paddingLeft),
-            paddingRight: parseFloat(style.paddingRight),
-            paddingBottom: parseFloat(style.paddingBottom)
-          };
-        });
-        assert.ok(landscapeState.paddingLeft >= 44, `left safe area not applied: ${landscapeState.paddingLeft}`);
-        assert.ok(landscapeState.paddingRight >= 44, `right safe area not applied: ${landscapeState.paddingRight}`);
-        assert.ok(landscapeState.paddingBottom >= 21, `bottom safe area not applied: ${landscapeState.paddingBottom}`);
-        const landscapeKeyboardTop = await landscape.evaluate(() => document.querySelector('.game-keyboard').getBoundingClientRect().top);
-        const landscapeGeometry = await controlGeometry(landscape);
-        assert.ok(Math.abs(landscapeGeometry.keyboardTop - landscapeKeyboardTop) <= 0.75,
-          `landscape safe-area keyboard moved: ${landscapeKeyboardTop} -> ${landscapeGeometry.keyboardTop}`);
-        assert.deepEqual(landscapeGeometry.clipped, [], `landscape safe-area clipped: ${JSON.stringify(landscapeGeometry.clipped)}`);
-        assert.deepEqual(landscapeGeometry.outsideSafeArea, [],
-          `landscape controls outside safe-area content: ${JSON.stringify(landscapeGeometry.outsideSafeArea)}`);
-        assert.deepEqual(landscapeGeometry.covered, [], `landscape controls covered: ${JSON.stringify(landscapeGeometry.covered)}`);
-        const landscapeOrder = await readVerticalOrder(landscape);
-        assert.equal(landscapeOrder.paddingBottom >= 21, true,
-          `landscape bottom safe area not applied: ${landscapeOrder.paddingBottom}`);
-        assert.ok(Math.abs(landscapeOrder.keyboard.bottom - landscapeOrder.contentBottom) <= 0.75,
-          `landscape keyboard must be flush to the safe area: ${landscapeOrder.keyboard.bottom} vs ${landscapeOrder.contentBottom}`);
-        assert.ok(landscapeOrder.submit.bottom <= landscapeOrder.keyboard.top + 0.5);
-        assert.ok(landscapeOrder.reactions.bottom <= landscapeOrder.submit.top + 0.5);
-        assert.deepEqual(landscape.pageErrors, []);
-      } finally {
-        await landscape.close();
+    await test('viewport-fit and safe-area insets preserve reachable controls in portrait and landscape', async () => {
+      for (const fixture of [
+        { width: 390, height: 844, safeArea: { top: 47, right: 0, bottom: 34, left: 0 } },
+        { width: 568, height: 320, safeArea: { top: 0, right: 44, bottom: 21, left: 44 } }
+      ]) {
+        const page = await openGame(browser, server.origin, { ...fixture, playerNames: eightPlayers });
+        try {
+          assert.match(await page.evaluate(() => document.querySelector('meta[name="viewport"]').content), /viewport-fit=cover/);
+          for (const selector of ['#wordInput', '#submitWordBtn']) {
+            const point = await page._hitTarget(selector);
+            assert.ok(point.x >= fixture.safeArea.left && point.x <= fixture.width - fixture.safeArea.right);
+            assert.ok(point.y >= fixture.safeArea.top && point.y <= fixture.height - fixture.safeArea.bottom);
+          }
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), true);
+          assert.deepEqual(page.pageErrors, []);
+        } finally { await page.close(); }
       }
     });
 
@@ -1708,7 +1045,7 @@ async function run() {
     const fullRoster = ['Tester', ...disconnectedNames];
 
     for (const scenario of disconnectScenarios) {
-      await test(`disconnect notice stays off tiles/keys and keyboard is stationary (${scenario.name})`, async () => {
+      await test(`disconnect notice stays off tiles and native input (${scenario.name})`, async () => {
         const page = await openGame(browser, server.origin, {
           width: scenario.width,
           height: scenario.height,
@@ -1720,9 +1057,6 @@ async function run() {
           assert.equal(scenario.safeArea !== null, scenario.name.includes('notched'));
           assert.ok(disconnectedNames.every(name => name.length === 20));
 
-          const keyboardTopBefore = await page.evaluate(
-            () => document.querySelector('.game-keyboard').getBoundingClientRect().top
-          );
           await page.evaluate((names) => {
             for (let index = 0; index < names.length; index += 1) {
               window.__socket.fire('opponentDisconnected', {
@@ -1757,10 +1091,8 @@ async function run() {
             );
             const bannerBox = box(banner);
             const controls = [
-              ...document.querySelectorAll('#gameKeyboard .word-key'),
               document.getElementById('submitWordBtn'),
-              ...document.querySelectorAll('#gameReactions .reaction-btn'),
-              document.getElementById('wordDisplay'),
+              document.getElementById('wordInput'),
               document.getElementById('tile1'),
               document.getElementById('tile2')
             ].map(element => ({
@@ -1794,7 +1126,6 @@ async function run() {
               allDisconnectedNamesPresent: names.every(name => banner.textContent.includes(name)),
               overlaps,
               sampledCovered,
-              keyboardTop: document.querySelector('.game-keyboard').getBoundingClientRect().top,
               paddingTop: parseFloat(style.paddingTop),
               paddingLeft: parseFloat(style.paddingLeft),
               paddingRight: parseFloat(style.paddingRight)
@@ -1806,10 +1137,6 @@ async function run() {
           assert.equal(state.missing, false, 'disconnect notice was not rendered');
           assert.deepEqual(state.overlaps, [], `notice overlaps controls: ${JSON.stringify(state.overlaps)}`);
           assert.deepEqual(state.sampledCovered, [], `notice visually covers controls: ${JSON.stringify(state.sampledCovered)}`);
-          assert.ok(
-            Math.abs(state.keyboardTop - keyboardTopBefore) <= 0.75,
-            `keyboard moved when disconnect notice appeared: ${keyboardTopBefore} -> ${state.keyboardTop}`
-          );
           assert.equal(state.position, 'static', 'game notice must live in the HUD, not the global fixed overlay');
           assert.equal(state.role, 'alert');
           assert.equal(state.summary, '7 players disconnected. Waiting to reconnect.');
@@ -1933,8 +1260,8 @@ async function run() {
           emits: window.__socketEmits
         }));
         assert.equal(result.score, 2, 'valid word must score 1 point plus the within-3s bonus');
-        assert.match(result.resultText, /\+2 pts/);
-        assert.match(result.resultText, /\+1 speed bonus/);
+        assert.match(result.resultText, /2 points.*earned/i);
+        assert.match(result.resultText, /speed bonus/i);
         // A duplicate end (submit timeout racing the round timer) must be inert.
         await page.evaluate(() => endSoloRound());
         assert.equal(await page.evaluate(() => soloScore), 2);
@@ -1968,8 +1295,8 @@ async function run() {
           text: document.getElementById('resultCards').textContent
         }));
         assert.equal(result.score, 1, 'a valid word after 3s scores one point, not two');
-        assert.match(result.text, /\+1 pt/);
-        assert.doesNotMatch(result.text, /\+1 pts/);
+        assert.match(result.text, /1 point.*earned/i);
+        assert.doesNotMatch(result.text, /1 points/);
         assert.doesNotMatch(result.text, /speed bonus/);
 
         // Skip the results pause; then let the second round expire untouched.
@@ -1989,8 +1316,7 @@ async function run() {
           text: document.getElementById('resultCards').textContent
         }));
         assert.equal(result.score, 1, 'a missed round must add zero');
-        assert.match(result.text, /\+0 pts/);
-        assert.match(result.text, /Invalid word/);
+        assert.match(result.text, /No word submitted/i);
         assert.deepEqual(page.pageErrors, []);
       } finally {
         await page.close();
@@ -2256,15 +1582,15 @@ async function run() {
         await roundWithScore(1);
         await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'resultScreen');
         let announce = await page.evaluate(() => document.getElementById('srAnnounce').textContent);
-        assert.match(announce, /You scored 1 point with "art"\. Your total is 1 point\./);
+        assert.match(announce, /art.*1 point.*earned.*Total 1 point/i);
         assert.doesNotMatch(announce, /1 points/);
-        assert.match(await page.evaluate(() => document.getElementById('resultCards').textContent), /\+1 pt/);
+        assert.match(await page.evaluate(() => document.getElementById('resultCards').textContent), /1 point.*earned/i);
 
         await roundWithScore(2);
         await page.waitForTimeout(50);
         announce = await page.evaluate(() => document.getElementById('srAnnounce').textContent);
-        assert.match(announce, /You scored 2 points with "art"\. Your total is 2 points\./);
-        assert.match(await page.evaluate(() => document.getElementById('resultCards').textContent), /\+2 pts/);
+        assert.match(announce, /art.*2 points.*earned.*Total 2 points/i);
+        assert.match(await page.evaluate(() => document.getElementById('resultCards').textContent), /2 points.*earned/i);
         assert.deepEqual(page.pageErrors, []);
       } finally {
         await page.close();
@@ -2324,7 +1650,7 @@ async function run() {
           fakeSocket: typeof window.__socket
         }));
         assert.equal(state.score, 2);
-        assert.match(state.resultText, /\+2 pts/);
+        assert.match(state.resultText, /2 points.*earned/i);
         assert.equal(state.fakeSocket, 'undefined');
         assert.deepEqual(page.pageErrors, []);
       } finally {
@@ -2336,7 +1662,8 @@ async function run() {
     await test('browser harness blocks external requests and records no page exceptions', async () => {
       const page = await openGame(browser, server.origin);
       try {
-        assert.equal(page.blockedExternal.length > 0, true, 'expected the external font request to be blocked');
+        await page.evaluate(() => fetch('https://example.invalid/wordbridge-offline-probe').catch(() => null));
+        assert.equal(page.blockedExternal.length > 0, true, 'expected the external request to be blocked');
         assert.equal(
           page.blockedExternal.every(url => !url.startsWith(server.origin)),
           true,

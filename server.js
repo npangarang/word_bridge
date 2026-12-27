@@ -922,11 +922,14 @@ function createGameServer(options = {}) {
       }
     }
 
+    room.pauseDeadline = now() + rules.pauseTime * 1000;
     const payload = {
       results,
       pair: room.currentPair,
       round: room.currentRound,
       totalRounds: rules.totalRounds,
+      pauseDeadline: room.pauseDeadline,
+      pauseTime: rules.pauseTime,
       examples
     };
     room.lastRoundEnd = payload;
@@ -934,7 +937,6 @@ function createGameServer(options = {}) {
 
     room.players.forEach(p => { p.submission = null; });
     room.state = 'paused';
-    room.pauseDeadline = now() + rules.pauseTime * 1000;
     schedulePauseTimer(room);
   }
 
@@ -1601,17 +1603,6 @@ function createGameServer(options = {}) {
       });
 
       if (room.players.every(p => p.submission !== null)) endRound(room.code);
-    });
-
-    socket.on('sendReaction', (emoji) => {
-      const session = activeOrNull();
-      if (!session || !session.roomCode) return;
-      const room = rooms.get(session.roomCode);
-      if (!room) return;
-      socket.to(room.code).emit('reactionReceived', {
-        emoji,
-        fromId: session.playerId
-      });
     });
 
     // ── Challenges ─────────────────────────────────────────────────

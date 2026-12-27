@@ -5,6 +5,7 @@ screenshots/
 .opencode/
 .playwright-mcp/
 .slim/
+.cache/wb-mobile/
 part-of-speech.txt
 slurs_blacklist.txt
 .ignore

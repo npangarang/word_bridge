@@ -4,6 +4,7 @@ albanian
 algerian
 american
 arab
+arabic
 arabian
 argentinian
 armenian
@@ -41,7 +42,7 @@ finnish
 french
 georgian
 german
-ghanian
+ghanaian
 greek
 guatemalan
 haitian

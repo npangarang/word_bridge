@@ -228,12 +228,13 @@ async function startGameServer() {
 
 // ── Browser/page helpers ─────────────────────────────
 
-async function openClient(browser, origin, { url = '/', name = null, initScripts = [] } = {}) {
-  const page = await browser.newPage({ width: 390, height: 844, origin, initScripts });
+async function openClient(browser, origin, { url = '/', name = null, initScripts = [], width = 390, height = 844, mobile } = {}) {
+  const page = await browser.newPage({ width, height, origin, initScripts });
+  if (mobile !== undefined) await page.setViewport(width, height, { mobile });
   page.defaultTimeout = TEST_TIMEOUT;
   await page.goto(origin + url);
   await page.waitForFunction(
-    () => document.getElementById('wordDisplay') &&
+    () => document.getElementById('wordInput') &&
       typeof socket !== 'undefined' &&
       typeof myPlayerId !== 'undefined',
     [],
@@ -341,7 +342,7 @@ async function readClient(page) {
     roundDuration: currentRoundDuration,
     matchId: currentMatchId,
     submitted,
-    word: currentWord,
+    word: document.getElementById('wordInput').value,
     roundScores: { ...roundScores },
     playAgainVoted: typeof playAgainVoted !== 'undefined' ? playAgainVoted : null,
     finishedCanPlayAgain: finishedGameEnd ? finishedGameEnd.canPlayAgain : null,
@@ -355,8 +356,7 @@ async function readClient(page) {
       };
     })(),
     resultText: document.getElementById('resultCards').textContent,
-    wordDisplay: document.getElementById('wordDisplayValue').textContent,
-    keyboardDisabled: [...document.querySelectorAll('#gameKeyboard .word-key')].every(key => key.disabled),
+    inputLocked: document.getElementById('wordInput').disabled || document.getElementById('wordInput').readOnly,
     scoreboard: {
       you: document.getElementById('scoreHintYou')?.textContent || '',
       bestHidden: document.getElementById('scoreHintBestRow')?.hidden,
@@ -366,45 +366,49 @@ async function readClient(page) {
         label: row.getAttribute('aria-label')
       }))
     },
-    keyboardRows: [...document.querySelectorAll('#gameKeyboard .keyboard-row')].map(row => (
-      [...row.querySelectorAll('.word-key')].map(key => key.dataset.key || key.dataset.action)
-    )),
-    stack: (() => {
-      const rect = element => {
-        const r = element.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom };
-      };
-      const game = document.getElementById('gameScreen');
-      const style = getComputedStyle(game);
-      return {
-        reactions: rect(document.getElementById('gameReactions')),
-        submit: rect(document.getElementById('submitWordBtn')),
-        keyboard: rect(document.querySelector('.game-keyboard')),
-        contentBottom: game.getBoundingClientRect().bottom - parseFloat(style.paddingBottom)
-      };
-    })()
+    nativeInput: {
+      type: document.getElementById('wordInput').type,
+      absentCustomKeyboard: !document.getElementById('gameKeyboard'),
+      absentReactions: !document.getElementById('gameReactions')
+    }
   }));
 }
 
 function findWord(startLetter, endLetter) {
   const key = (startLetter + endLetter).toLowerCase();
   const candidates = LOOKUP[key] || [];
-  const word = candidates.find(candidate => /^[a-z-]{3,20}$/.test(candidate));
+  const word = candidates.filter(candidate => /^[a-z-]{3,20}$/.test(candidate))
+    .reduce((shortest, candidate) => !shortest || candidate.length < shortest.length ? candidate : shortest, null);
   if (!word) throw new Error(`No keyboard-typeable word found for pair ${key.toUpperCase()}`);
   return word;
 }
 
 async function submitWord(page, word) {
-  await page.waitForFunction(
-    () => typeof isWordInputOpen === 'function' && isWordInputOpen(),
-    [],
-    TEST_TIMEOUT
-  );
-  for (const character of word) {
-    await page.press(character);
+  try {
+    await page.waitForFunction(
+      () => wordLookupReady && wordCategoriesReady && isWordInputOpen(),
+      [],
+      TEST_TIMEOUT
+    );
+    await page.focus('#wordInput');
+    for (const character of word) {
+      await page.press(character);
+    }
+    await page.press('Enter');
+    await page.waitForFunction(() => submitted === true, [], 5000);
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      draft: document.querySelector('#wordInput').value,
+      pair: `${currentStartLetter}${currentEndLetter}`, round: currentRound,
+      deadline: roundDeadline, now: serverNow(), submitted,
+      open: isWordInputOpen(), lookupReady: wordLookupReady, categoriesReady: wordCategoriesReady,
+      dataFailed: wordDataFailed, categories: roomCategories,
+      feedback: document.querySelector('#wordFeedback').textContent,
+      screen: document.querySelector('.screen.active')?.id,
+      inputDisabled: document.querySelector('#wordInput').disabled
+    })).catch(() => null);
+    throw new Error(`${error.message}; attempted=${JSON.stringify(word)}; state=${JSON.stringify(state)}`, { cause: error });
   }
-  await page.press('Enter');
-  await page.waitForFunction(() => submitted === true, [], 5000);
 }
 
 async function reload(page) {
@@ -414,7 +418,7 @@ async function reload(page) {
   const currentUrl = await page.evaluate(() => location.href);
   await page.goto(currentUrl);
   await page.waitForFunction(
-    () => document.getElementById('wordDisplay') &&
+    () => document.getElementById('wordInput') &&
       typeof socket !== 'undefined' &&
       typeof myPlayerId !== 'undefined',
     [],
@@ -561,6 +565,111 @@ async function assertSelectedTime(page, selector, seconds, disabled) {
   }, [selector, seconds, disabled], TEST_TIMEOUT);
 }
 
+const roomSettings = '#roomLobbyScreen details:has(#roomRoundTime)';
+
+async function openRoomSettings(page) {
+  await page.waitForFunction(() => !!document.querySelector('#roomRoundTime')?.closest('details'));
+  if (!await page.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open)) {
+    await page.tap(`${roomSettings} > summary`);
+  }
+  assert.equal(await page.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open), true);
+}
+
+// Probe the unscrolled default screen: scrolling to an element here would hide
+// the regression this test is intended to detect.
+async function lobbyGeometry(page, selectors, label, expectedWidth, { defaultHeight } = {}) {
+  const geometry = await page.evaluate(selectors => {
+    const rect = el => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const elements = Object.fromEntries(selectors.map(selector => {
+      const el = document.querySelector(selector);
+      if (!el) return [selector, null];
+      const box = rect(el);
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return [selector, { ...box, disabled: el.disabled, display: getComputedStyle(el).display,
+        hit: !!hit && (hit === el || el.contains(hit)), hitTag: hit?.id || hit?.tagName }];
+    }));
+    return { width: innerWidth, height: innerHeight, clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth, visualWidth: visualViewport.width,
+      visualHeight: visualViewport.height, visualPageY: visualViewport.pageTop, pageY: scrollY,
+      documentScrollHeight: document.documentElement.scrollHeight, bodyScrollHeight: document.body.scrollHeight,
+      visualScale: visualViewport.scale, bodyScrollWidth: document.body.scrollWidth, elements };
+  }, selectors);
+  assert.deepEqual([geometry.width, geometry.clientWidth, geometry.scrollWidth, geometry.visualWidth, geometry.visualScale],
+    [expectedWidth, expectedWidth, expectedWidth, expectedWidth, 1],
+    `${label}: mobile viewport metrics: ${JSON.stringify(geometry)}`);
+  assert.ok(geometry.bodyScrollWidth <= geometry.width,
+    `${label}: horizontal overflow ${JSON.stringify(geometry)}`);
+  if (defaultHeight !== undefined) {
+    assert.ok(Math.abs(geometry.height - defaultHeight) <= 1 &&
+      Math.abs(geometry.visualHeight - defaultHeight) <= 1 &&
+      geometry.documentScrollHeight <= defaultHeight + 1 &&
+      geometry.bodyScrollHeight <= defaultHeight + 1 &&
+      Math.abs(geometry.pageY) <= 1 && Math.abs(geometry.visualPageY) <= 1,
+    `${label}: default vertical viewport or scroll: ${JSON.stringify(geometry)}`);
+  }
+  for (const [selector, box] of Object.entries(geometry.elements)) {
+    assert.ok(box && box.width > 0 && box.height > 0 && box.left >= 0 && box.top >= 0 &&
+      box.right <= geometry.width && box.bottom <= geometry.height && box.hit,
+    `${label}: ${selector} must be fully in viewport and hit-testable: ${JSON.stringify(geometry)}`);
+    if (['#readyUpLobbyBtn', '#startGameBtn', '#leaveRoomLobbyBtn'].includes(selector)) {
+      assert.ok(box.height >= 44, `${label}: ${selector} must be at least 44px high: ${JSON.stringify(box)}`);
+    }
+  }
+  return geometry;
+}
+
+async function checkRoomRoster(page, count, actionSelectors, width, height) {
+  const roster = await page.evaluate(() => {
+    const list = document.querySelector('#roomPlayersList');
+    const hint = document.querySelector('#roomRosterScrollHint');
+    const hintBox = hint.getBoundingClientRect();
+    return {
+      names: [...list.querySelectorAll('.player-name-text')].map(el => el.textContent.trim()),
+      clientHeight: list.clientHeight, scrollHeight: list.scrollHeight,
+      hintVisible: !hint.hidden && getComputedStyle(hint).display !== 'none' &&
+        hintBox.width > 0 && hintBox.height > 0 && hintBox.top >= 0 && hintBox.bottom <= innerHeight,
+      hintText: hint.textContent.trim()
+    };
+  });
+  assert.equal(roster.names.length, count);
+  const expected = `LongPlayerName${String(count - 1).padStart(2, '0')}`;
+  assert.equal(roster.names.at(-1), expected, 'last long name must be rendered in roster');
+  if (roster.scrollHeight > roster.clientHeight + 1) {
+    assert.ok(roster.hintVisible && /scroll/i.test(roster.hintText),
+      `scrollable roster must have a visible hint: ${JSON.stringify(roster)}`);
+    await page.evaluate(() => {
+      const list = document.querySelector('#roomPlayersList');
+      list.scrollTop = list.scrollHeight;
+    });
+  }
+  roster.last = await page.evaluate(() => {
+    const list = document.querySelector('#roomPlayersList');
+    const names = [...list.querySelectorAll('.player-name-text')];
+    const bounds = el => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    const listBox = bounds(list);
+    return { text: names.at(-1).textContent.trim(), nameBox: bounds(names.at(-1)),
+      nameBoxes: names.map(bounds),
+      listBox, scrollTop: list.scrollTop, width: innerWidth, height: innerHeight };
+  });
+  const { nameBox, listBox } = roster.last;
+  const fits = box => box.left >= Math.max(0, listBox.left) - 1 && box.right <= Math.min(width, listBox.right) + 1 &&
+    box.top >= Math.max(0, listBox.top) - 1 && box.bottom <= Math.min(height, listBox.bottom) + 1;
+  assert.ok(fits(nameBox),
+  `last name must be fully visible within the roster: ${JSON.stringify(roster)}`);
+  if (roster.scrollHeight <= roster.clientHeight + 1) {
+    assert.ok(roster.last.nameBoxes.every(fits), `all names must fit in an unscrollable roster: ${JSON.stringify(roster)}`);
+  }
+  roster.actions = await lobbyGeometry(page, actionSelectors, 'after reaching last roster player', width,
+    { defaultHeight: height });
+  return roster;
+}
+
 async function assertLiveDuration(page, seconds, earliestStart) {
   const state = await readClient(page);
   assert.equal(state.roundDuration, seconds * 1000, 'client timer must use chosen duration');
@@ -592,6 +701,7 @@ async function run() {
 
   async function test(name, fn) {
     if (process.env.E2E_TIME_PER_WORD_ONLY === '1' && !name.startsWith('time per word:')) return;
+    if (process.env.E2E_TEST_FILTER && !name.includes(process.env.E2E_TEST_FILTER)) return;
     try {
       await fn();
       results.push({ ok: true, name });
@@ -603,6 +713,122 @@ async function run() {
   }
 
   try {
+    await test('compact room setup: real mobile lobby controls and settings', async () => {
+      for (const { width, height, count } of [
+        { width: 320, height: 568, count: 2 },
+        { width: 390, height: 844, count: 8 }
+      ]) {
+        const pages = [];
+        try {
+          console.log(`  room ${width}x${height}: connecting ${count} players`);
+          for (let i = 0; i < count; i++) {
+            pages.push(await openClient(browser, server.origin, {
+              width, height, mobile: true, name: `LongPlayerName${String(i).padStart(2, '0')}`
+            }));
+            console.log(`  room ${width}x${height}: connected ${i + 1}/${count}`);
+          }
+          const [host, guest] = pages;
+          const code = await createRoom(host);
+          for (const [i, page] of pages.slice(1).entries()) {
+            await joinRoom(page, code);
+            console.log(`  room ${width}x${height}: joined ${i + 2}/${count}`);
+          }
+          await host.waitForFunction(n => players.length === n, [count]);
+          await guest.waitForFunction(n => players.length === n, [count]);
+          console.log(`  room ${width}x${height}: roster synced`);
+          for (const page of [host, guest]) {
+            // Background targets can throttle entrance animations; activate
+            // each page and wait for its actual settled state, not a delay.
+            await page._send('Page.bringToFront');
+            await page.waitForFunction(() => {
+              const screen = document.querySelector('#roomLobbyScreen');
+              return screen.classList.contains('active') && getComputedStyle(screen).opacity === '1' &&
+                !screen.getAnimations().some(animation => animation.playState === 'running');
+            });
+            console.log(`  room ${width}x${height}: ${page === host ? 'host' : 'guest'} entrance settled`);
+            assert.equal(await page.evaluate(() => document.querySelector('#roomRoundTime')?.closest('details')?.open), false,
+              'settings must default to collapsed');
+            assert.equal(await page.evaluate(() => document.querySelector('#roomRoundTime').getClientRects().length), 0,
+              'collapsed settings must not be rendered');
+          }
+          const base = ['#readyUpLobbyBtn', '#leaveRoomLobbyBtn'];
+          const report = { host: await lobbyGeometry(host, [...base, '#startGameBtn'], 'host default', width, { defaultHeight: height }),
+            guest: await lobbyGeometry(guest, base, 'guest default', width, { defaultHeight: height }) };
+          assert.equal(report.host.elements['#startGameBtn'].disabled, true);
+          assert.equal(await guest.evaluate(() => {
+            const el = document.querySelector('#startGameBtn');
+            return getComputedStyle(el).display === 'none' || el.disabled;
+          }), true, 'guest must not be able to start');
+          if (process.env.WB_MOBILE_CAPTURE_DIR) {
+            await host._send('Page.bringToFront');
+            await host.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-host-default.png`));
+            await guest._send('Page.bringToFront');
+            await guest.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-guest-default.png`));
+          }
+          report.hostRoster = await checkRoomRoster(host, count, [...base, '#startGameBtn'], width, height);
+          report.guestRoster = await checkRoomRoster(guest, count, base, width, height);
+          console.log(`  room ${width}x${height}: default geometry and roster checked`);
+
+          // A real keyboard activation should expose the native disclosure.
+          await host.focus(`${roomSettings} > summary`);
+          await host.press('Enter');
+          assert.equal(await host.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open), true);
+          await openRoomSettings(guest);
+          await guest._hitTarget('#roomRoundTime');
+          await selectRoundTime(host, '#roomRoundTime', 30);
+          await assertSelectedTime(guest, '#roomRoundTime', 30, true);
+          report.hostExpanded = await lobbyGeometry(host, ['#roomRoundTime'], 'host expanded', width);
+          report.guestExpanded = await lobbyGeometry(guest, ['#roomRoundTime'], 'guest expanded', width);
+          if (process.env.WB_MOBILE_CAPTURE_DIR) {
+            await host.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-host-expanded.png`));
+            await guest.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-guest-expanded.png`));
+          }
+          const longCategory = '#categoryTogglesRow [data-category="noun_adj_verb"]';
+          await host._hitTarget(longCategory);
+          report.hostLongCategory = await lobbyGeometry(host, [longCategory], 'host expanded long category', width);
+          const categoryBox = report.hostLongCategory.elements[longCategory];
+          assert.ok(categoryBox.width >= 44 && categoryBox.height >= 44,
+            `long category hit target must be at least 44x44: ${JSON.stringify(categoryBox)}`);
+          assert.match(await host.evaluate(sel => document.querySelector(sel).textContent, longCategory), /nouns.*adjectives.*verbs/i);
+          console.log(`  room ${width}x${height}: expanded settings checked`);
+          const category = '#categoryTogglesRow [data-category="countries"]';
+          await host.tap(category);
+          await guest.waitForFunction(() => document.querySelector('#categoryTogglesRow [data-category="countries"]')?.classList.contains('inactive'));
+          assert.equal(await guest.evaluate(sel => document.querySelector(sel).getAttribute('aria-disabled'), category), 'true');
+          await guest.tap(category);
+          assert.equal(await guest.evaluate(sel => document.querySelector(sel).classList.contains('inactive'), category), true);
+          await host.tap(`${roomSettings} > summary`);
+          assert.equal(await host.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open), false);
+          await openRoomSettings(host);
+          assert.equal(await host.evaluate(() => document.querySelector('#roomRoundTime').value), '30');
+          assert.equal(await host.evaluate(sel => document.querySelector(sel).classList.contains('inactive'), category), true);
+          await host.tap(`${roomSettings} > summary`);
+          await guest.tap(`${roomSettings} > summary`);
+          for (const page of pages) await markReady(page);
+          await host.waitForFunction(() => !document.querySelector('#startGameBtn').disabled);
+          // Reset scroll after exercising expanded controls before measuring default.
+          for (const page of [host, guest]) await page.evaluate(() => {
+            document.querySelector('#roomLobbyScreen').scrollTop = 0;
+            window.scrollTo(0, 0);
+          });
+          report.hostReady = await lobbyGeometry(host, [...base, '#startGameBtn'], 'host all ready', width);
+          report.guestReady = await lobbyGeometry(guest, base, 'guest all ready', width);
+          assert.equal(report.hostReady.elements['#startGameBtn'].disabled, false);
+          if (process.env.WB_MOBILE_CAPTURE_DIR) {
+            const dir = process.env.WB_MOBILE_CAPTURE_DIR;
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, `room-${width}x${height}-geometry.json`), JSON.stringify(report, null, 2));
+            await host.screenshot(path.join(dir, `room-${width}x${height}-host.png`));
+            await guest.screenshot(path.join(dir, `room-${width}x${height}-guest.png`));
+          }
+          for (const page of pages) assert.deepEqual(page.pageErrors, []);
+          console.log(`  room ${width}x${height}: all-ready geometry checked`);
+        } finally {
+          for (const page of pages) await page.close();
+        }
+      }
+    });
+
     await test('time per word: solo mobile choices and live 20/30 second timers', async () => {
       for (const seconds of [20, 30]) {
         const page = await openClient(browser, server.origin);
@@ -635,6 +861,8 @@ async function run() {
         try {
           const code = await createRoom(host);
           await joinRoom(guest, code);
+          await openRoomSettings(host);
+          await openRoomSettings(guest);
           await assertSelectedTime(host, '#roomRoundTime', 10, false);
           await assertSelectedTime(guest, '#roomRoundTime', 10, true);
           for (const choice of [10, 20, 30, 60, seconds]) {
@@ -648,6 +876,7 @@ async function run() {
           await assertSelectedTime(guest, '#roomRoundTime', seconds, true);
           await reload(guest);
           await waitForLobby(guest);
+          await openRoomSettings(guest);
           await assertSelectedTime(guest, '#roomRoundTime', seconds, true);
           await Promise.all([markReady(host), markReady(guest)]);
           const started = Date.now();
@@ -1212,17 +1441,9 @@ async function run() {
         assert.equal(bobGame.players.length, 2);
         assert.equal(aliceGame.code, bobGame.code);
         assert.equal(await alice.evaluate(() => isWordInputOpen()), true);
-        assert.deepEqual(aliceGame.keyboardRows, [
-          ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-          ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
-          ['-', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'backspace']
-        ]);
-        assert.equal(aliceGame.stack.reactions.bottom <= aliceGame.stack.submit.top + 0.5, true,
-          'reactions must sit above submit in the live game');
-        assert.equal(aliceGame.stack.submit.bottom <= aliceGame.stack.keyboard.top + 0.5, true,
-          'submit must sit above the live keyboard');
-        assert.ok(Math.abs(aliceGame.stack.keyboard.bottom - aliceGame.stack.contentBottom) <= 0.75,
-          'live keyboard must be flush with the bottom safe area');
+        assert.deepEqual(aliceGame.nativeInput, {
+          type: 'text', absentCustomKeyboard: true, absentReactions: true
+        });
         assert.deepEqual(aliceGame.scoreboard.opponents.map(row => `${row.name} ${row.score}`), ['ChallengeBob 0']);
         assert.deepEqual(bobGame.scoreboard.opponents.map(row => `${row.name} ${row.score}`), ['ChallengeAlice 0']);
         assert.equal(aliceGame.scoreboard.bestHidden, true, 'multiplayer score slot must not show solo BEST');
@@ -1319,8 +1540,8 @@ async function run() {
         );
         assert.equal(activeRestore.matchId, beforeActiveReload.matchId, 'matchId must be restored');
         assert.equal(activeRestore.submitted, true, 'own submission must be restored');
-        assert.equal(activeRestore.word, word2.toUpperCase(), 'submitted word must be restored');
-        assert.equal(activeRestore.keyboardDisabled, true, 'restored submission must keep input locked');
+        assert.equal(activeRestore.word.toLowerCase(), word2.toLowerCase(), 'submitted word must be restored');
+        assert.equal(activeRestore.inputLocked, true, 'restored submission must keep input locked');
         assert.equal(
           activeRestore.players.find(player => player.id === guestId)?.score,
           scoreAfterRound1,
@@ -1339,7 +1560,7 @@ async function run() {
         // reconnect must not wipe it (only a changed round/match may reset).
         const partialLetter = findWord(beforeDrop.start, beforeDrop.end)[0];
         await guest.press(partialLetter);
-        assert.equal((await readClient(guest)).word, partialLetter.toUpperCase());
+        assert.equal((await readClient(guest)).word.toLowerCase(), partialLetter.toLowerCase());
         await guest.evaluate(() => { socket.io.engine.close(); });
         await guest.waitForFunction(
           expected => typeof socket !== 'undefined' &&
@@ -1356,7 +1577,7 @@ async function run() {
         assert.equal(afterDrop.start, beforeDrop.start);
         assert.equal(afterDrop.end, beforeDrop.end);
         assert.equal(afterDrop.deadline, beforeDrop.deadline);
-        assert.equal(afterDrop.word, partialLetter.toUpperCase(),
+        assert.equal(afterDrop.word.toLowerCase(), partialLetter.toLowerCase(),
           'partial answer must survive the same-round reconnect');
         assert.equal(await guest.evaluate(() => isWordInputOpen()), true);
         assert.equal(afterDrop.submitted, false, 'unsent round should still accept input after reconnect');
@@ -1364,6 +1585,7 @@ async function run() {
         assertUniquePlayerIds(afterDrop.players, 'transient reconnect');
 
         // Clear the preserved partial answer before the normal submit loop.
+        await guest.focus('#wordInput');
         await guest.press('Backspace');
         assert.equal((await readClient(guest)).word, '');
 

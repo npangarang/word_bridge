@@ -1,7 +1,7 @@
 # WordBridge - Multiplayer Word Battle
 
 ## Overview
-2-8 player real-time word game where players compete to find words matching shared letter pairs.
+Solo and 2-8 player real-time word game where players find words matching shared letter pairs.
 
 ## Quick Start
 ```bash
@@ -34,7 +34,7 @@ node server.js
 - **`tests/helpers/`** - Shared browser and socket test clients
 
 ### Data
-- **`word_lookup.json`** - Pre-computed lookup (~116K words, 601 S-L buckets)
+- **`word_lookup.json`** - Pre-computed lookup by start/end letter pair
 - **`word_categories.json`** - Word-to-category mapping (noun/adjective/verb, countries, US states, US cities)
 - **`build_lookup.js`** - Build script for generating dictionary data
 - **`words_scowl70.txt`** - Source dictionary (SCOWL 70)
@@ -42,20 +42,20 @@ node server.js
 - **`us_states.txt`** - US states data
 - **`us_cities.txt`** - US cities data
 - **`demonyms.txt`** - Curated country/region/ethnicity terms
-- **`slurs_blacklist.txt`** - Offensive term filter list
+- **`dictionary/`** - Supplemental word sources and [build provenance](dictionary/README.md)
 
 ## How to Play
 
-1. **Create Room** - Enter name, click "Create Room", share 6-digit code
-2. **Join Room** - Enter name + code, click "Join Room"
+1. **Solo or room** - Choose Solo, or enter a name and create or join a room.
+2. **Multiplayer** - Create a room and share its 6-character code, or join with a friend's code.
 3. **Configure** - Host toggles word categories and chooses the time per word (10, 20, 30, or 60 seconds; default 10) in the lobby. Solo players choose their own time before starting.
 4. **Ready Up** - Players mark themselves ready once configured
 5. **Start** - Host clicks "Start Game" when both connected
 6. **Play** - 10 rounds at the selected duration:
    - See letter pair (e.g., A...T)
-   - Use the on-screen keyboard (or a physical keyboard) to type a word starting with A and ending with T
+   - Use the native text input to type a word starting with A and ending with T
    - Press **Submit Word** or Enter
-7. **Winner** - After 10 rounds, highest score wins
+7. **Results** - See your answer and total, the top multiplayer scores, and an alternate word when available. Open **Full standings** for all players' results. After 10 rounds, the highest multiplayer score wins; solo records a best per duration.
 
 ## Game Rules
 
@@ -64,7 +64,7 @@ node server.js
 - **Invalid word**: 0 points for that round
 - **Speed bonus**: First valid submission gets +1 point
 - **Demonyms accepted**: american, french, arab, etc.
-- **Offensive terms filtered**: Slurs blacklist rejects inappropriate submissions
+- **Offensive terms filtered**: The build excludes entries matched by the profanity filter and supplementary list.
 - **Disconnection**: A transient disconnect reserves the seat during grace; permanent departure removes the player and forfeits a running match
 
 ## Technical Details
@@ -84,28 +84,24 @@ node server.js
 
 ### Word Validation
 - Case-insensitive
-- On-screen/hardware input restricted to letters and hyphen; 20-character cap
+- Input restricted to letters and hyphen; 20-character cap
 - Uses same word_lookup.json as server
 - Q→Y special case handled (qu- prefix words)
-- Filtered against slurs_blacklist.txt
+- Both runtimes use the same prefiltered dictionary artifacts.
 
 ### Word Entry
-- Wordle-style on-screen keyboard plus Submit Word / Delete
-- No editable element on the game screen, so mobile OS keyboards do not open
-- Hardware keyboard, hardware Backspace/Delete, Enter and paste still work
+- Native text input supports mobile and hardware keyboards and paste; submit with the button or Enter.
+- On iOS, users may need to tap the input to open the keyboard if automatic focus does not open it.
 
 ### Word Categories
 - Host toggles noun/adjective/verb, countries, US states and US cities in the room lobby
 - Toggles sync to all players in real-time
-- Untagged words always valid regardless of toggle state
+- With all selectable categories enabled, untagged words are allowed. If any category is disabled, a word must have at least one enabled tag.
 - Server selects pairs only from active category combinations
 
 ### Player Profiles
 - Players choose emoji avatars in profile editor
 - Profiles persist in localStorage
-
-### Emoji Reactions
-- 8 emoji reactions available during gameplay (💨😂😱🔥👏😢💀🤯)
 
 ### Socket Events
 
@@ -119,7 +115,6 @@ node server.js
 - `updateCategories(categories)` - Host updates category toggles
 - `updateRoundTime({roundTime})` - Host sets the lobby time per word
 - `setComfortMode({enabled})` - Sync comfort preference
-- `sendReaction({emoji})` - Send an emoji reaction
 - `challengePlayer` / `acceptChallenge` / `declineChallenge` / `cancelChallenge` - Direct challenges
 - `requestOnlinePlayers` - Refresh the online roster
 
@@ -130,11 +125,11 @@ node server.js
 - `playerJoined` / `playerRejoined` / `playerLeft` / `opponentDisconnected` - Roster/lifecycle updates
 - `roundStart({round, totalRounds, startLetter, endLetter, deadline, matchId, timeLeft})`
 - `playerSubmitted({playerId, playerName})`
-- `roundEnd({results, pair, round, totalRounds})`
+- `roundEnd({results, pair, round, totalRounds, pauseDeadline, pauseTime, examples})`
 - `gameEnd({players, rankings, winnerId, isTie, canPlayAgain})`
 - `gameReset` / `playAgainVote` / `categoriesUpdated` / `comfortModeUpdated` / `playerLobbyReady`
 - `roundTimeUpdated({roundTime})` - Authoritative lobby time per word
-- `onlinePlayers` / `reactionReceived` / `error({message})`
+- `onlinePlayers` / `error({message})`
 
 ## Socket.io Client Usage
 The client connects automatically via:
@@ -158,7 +153,7 @@ npm run test:ui       # Local Chromium UI regressions
 npm run test:e2e      # Two-client browser lifecycle suites
 node build_lookup.js  # Rebuild word_lookup.json from source (no npm script)
 ```
-Tests need Node >= 22 and a local Chromium/Chrome; see `tests/README.md`.
+Tests need Node >= 22 and a local Chromium/Chrome; desktop Chromium mobile viewport emulation does not test an actual mobile browser or OS keyboard. See `tests/README.md`.
 
 ## Deployment (Render)
 - `render.yaml` included for one-click deploy
