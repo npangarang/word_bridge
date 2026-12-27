@@ -228,8 +228,9 @@ async function startGameServer() {
 
 // ── Browser/page helpers ─────────────────────────────
 
-async function openClient(browser, origin, { url = '/', name = null, initScripts = [] } = {}) {
-  const page = await browser.newPage({ width: 390, height: 844, origin, initScripts });
+async function openClient(browser, origin, { url = '/', name = null, initScripts = [], width = 390, height = 844, mobile } = {}) {
+  const page = await browser.newPage({ width, height, origin, initScripts });
+  if (mobile !== undefined) await page.setViewport(width, height, { mobile });
   page.defaultTimeout = TEST_TIMEOUT;
   await page.goto(origin + url);
   await page.waitForFunction(
@@ -564,6 +565,111 @@ async function assertSelectedTime(page, selector, seconds, disabled) {
   }, [selector, seconds, disabled], TEST_TIMEOUT);
 }
 
+const roomSettings = '#roomLobbyScreen details:has(#roomRoundTime)';
+
+async function openRoomSettings(page) {
+  await page.waitForFunction(() => !!document.querySelector('#roomRoundTime')?.closest('details'));
+  if (!await page.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open)) {
+    await page.tap(`${roomSettings} > summary`);
+  }
+  assert.equal(await page.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open), true);
+}
+
+// Probe the unscrolled default screen: scrolling to an element here would hide
+// the regression this test is intended to detect.
+async function lobbyGeometry(page, selectors, label, expectedWidth, { defaultHeight } = {}) {
+  const geometry = await page.evaluate(selectors => {
+    const rect = el => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const elements = Object.fromEntries(selectors.map(selector => {
+      const el = document.querySelector(selector);
+      if (!el) return [selector, null];
+      const box = rect(el);
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return [selector, { ...box, disabled: el.disabled, display: getComputedStyle(el).display,
+        hit: !!hit && (hit === el || el.contains(hit)), hitTag: hit?.id || hit?.tagName }];
+    }));
+    return { width: innerWidth, height: innerHeight, clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth, visualWidth: visualViewport.width,
+      visualHeight: visualViewport.height, visualPageY: visualViewport.pageTop, pageY: scrollY,
+      documentScrollHeight: document.documentElement.scrollHeight, bodyScrollHeight: document.body.scrollHeight,
+      visualScale: visualViewport.scale, bodyScrollWidth: document.body.scrollWidth, elements };
+  }, selectors);
+  assert.deepEqual([geometry.width, geometry.clientWidth, geometry.scrollWidth, geometry.visualWidth, geometry.visualScale],
+    [expectedWidth, expectedWidth, expectedWidth, expectedWidth, 1],
+    `${label}: mobile viewport metrics: ${JSON.stringify(geometry)}`);
+  assert.ok(geometry.bodyScrollWidth <= geometry.width,
+    `${label}: horizontal overflow ${JSON.stringify(geometry)}`);
+  if (defaultHeight !== undefined) {
+    assert.ok(Math.abs(geometry.height - defaultHeight) <= 1 &&
+      Math.abs(geometry.visualHeight - defaultHeight) <= 1 &&
+      geometry.documentScrollHeight <= defaultHeight + 1 &&
+      geometry.bodyScrollHeight <= defaultHeight + 1 &&
+      Math.abs(geometry.pageY) <= 1 && Math.abs(geometry.visualPageY) <= 1,
+    `${label}: default vertical viewport or scroll: ${JSON.stringify(geometry)}`);
+  }
+  for (const [selector, box] of Object.entries(geometry.elements)) {
+    assert.ok(box && box.width > 0 && box.height > 0 && box.left >= 0 && box.top >= 0 &&
+      box.right <= geometry.width && box.bottom <= geometry.height && box.hit,
+    `${label}: ${selector} must be fully in viewport and hit-testable: ${JSON.stringify(geometry)}`);
+    if (['#readyUpLobbyBtn', '#startGameBtn', '#leaveRoomLobbyBtn'].includes(selector)) {
+      assert.ok(box.height >= 44, `${label}: ${selector} must be at least 44px high: ${JSON.stringify(box)}`);
+    }
+  }
+  return geometry;
+}
+
+async function checkRoomRoster(page, count, actionSelectors, width, height) {
+  const roster = await page.evaluate(() => {
+    const list = document.querySelector('#roomPlayersList');
+    const hint = document.querySelector('#roomRosterScrollHint');
+    const hintBox = hint.getBoundingClientRect();
+    return {
+      names: [...list.querySelectorAll('.player-name-text')].map(el => el.textContent.trim()),
+      clientHeight: list.clientHeight, scrollHeight: list.scrollHeight,
+      hintVisible: !hint.hidden && getComputedStyle(hint).display !== 'none' &&
+        hintBox.width > 0 && hintBox.height > 0 && hintBox.top >= 0 && hintBox.bottom <= innerHeight,
+      hintText: hint.textContent.trim()
+    };
+  });
+  assert.equal(roster.names.length, count);
+  const expected = `LongPlayerName${String(count - 1).padStart(2, '0')}`;
+  assert.equal(roster.names.at(-1), expected, 'last long name must be rendered in roster');
+  if (roster.scrollHeight > roster.clientHeight + 1) {
+    assert.ok(roster.hintVisible && /scroll/i.test(roster.hintText),
+      `scrollable roster must have a visible hint: ${JSON.stringify(roster)}`);
+    await page.evaluate(() => {
+      const list = document.querySelector('#roomPlayersList');
+      list.scrollTop = list.scrollHeight;
+    });
+  }
+  roster.last = await page.evaluate(() => {
+    const list = document.querySelector('#roomPlayersList');
+    const names = [...list.querySelectorAll('.player-name-text')];
+    const bounds = el => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    const listBox = bounds(list);
+    return { text: names.at(-1).textContent.trim(), nameBox: bounds(names.at(-1)),
+      nameBoxes: names.map(bounds),
+      listBox, scrollTop: list.scrollTop, width: innerWidth, height: innerHeight };
+  });
+  const { nameBox, listBox } = roster.last;
+  const fits = box => box.left >= Math.max(0, listBox.left) - 1 && box.right <= Math.min(width, listBox.right) + 1 &&
+    box.top >= Math.max(0, listBox.top) - 1 && box.bottom <= Math.min(height, listBox.bottom) + 1;
+  assert.ok(fits(nameBox),
+  `last name must be fully visible within the roster: ${JSON.stringify(roster)}`);
+  if (roster.scrollHeight <= roster.clientHeight + 1) {
+    assert.ok(roster.last.nameBoxes.every(fits), `all names must fit in an unscrollable roster: ${JSON.stringify(roster)}`);
+  }
+  roster.actions = await lobbyGeometry(page, actionSelectors, 'after reaching last roster player', width,
+    { defaultHeight: height });
+  return roster;
+}
+
 async function assertLiveDuration(page, seconds, earliestStart) {
   const state = await readClient(page);
   assert.equal(state.roundDuration, seconds * 1000, 'client timer must use chosen duration');
@@ -607,6 +713,122 @@ async function run() {
   }
 
   try {
+    await test('compact room setup: real mobile lobby controls and settings', async () => {
+      for (const { width, height, count } of [
+        { width: 320, height: 568, count: 2 },
+        { width: 390, height: 844, count: 8 }
+      ]) {
+        const pages = [];
+        try {
+          console.log(`  room ${width}x${height}: connecting ${count} players`);
+          for (let i = 0; i < count; i++) {
+            pages.push(await openClient(browser, server.origin, {
+              width, height, mobile: true, name: `LongPlayerName${String(i).padStart(2, '0')}`
+            }));
+            console.log(`  room ${width}x${height}: connected ${i + 1}/${count}`);
+          }
+          const [host, guest] = pages;
+          const code = await createRoom(host);
+          for (const [i, page] of pages.slice(1).entries()) {
+            await joinRoom(page, code);
+            console.log(`  room ${width}x${height}: joined ${i + 2}/${count}`);
+          }
+          await host.waitForFunction(n => players.length === n, [count]);
+          await guest.waitForFunction(n => players.length === n, [count]);
+          console.log(`  room ${width}x${height}: roster synced`);
+          for (const page of [host, guest]) {
+            // Background targets can throttle entrance animations; activate
+            // each page and wait for its actual settled state, not a delay.
+            await page._send('Page.bringToFront');
+            await page.waitForFunction(() => {
+              const screen = document.querySelector('#roomLobbyScreen');
+              return screen.classList.contains('active') && getComputedStyle(screen).opacity === '1' &&
+                !screen.getAnimations().some(animation => animation.playState === 'running');
+            });
+            console.log(`  room ${width}x${height}: ${page === host ? 'host' : 'guest'} entrance settled`);
+            assert.equal(await page.evaluate(() => document.querySelector('#roomRoundTime')?.closest('details')?.open), false,
+              'settings must default to collapsed');
+            assert.equal(await page.evaluate(() => document.querySelector('#roomRoundTime').getClientRects().length), 0,
+              'collapsed settings must not be rendered');
+          }
+          const base = ['#readyUpLobbyBtn', '#leaveRoomLobbyBtn'];
+          const report = { host: await lobbyGeometry(host, [...base, '#startGameBtn'], 'host default', width, { defaultHeight: height }),
+            guest: await lobbyGeometry(guest, base, 'guest default', width, { defaultHeight: height }) };
+          assert.equal(report.host.elements['#startGameBtn'].disabled, true);
+          assert.equal(await guest.evaluate(() => {
+            const el = document.querySelector('#startGameBtn');
+            return getComputedStyle(el).display === 'none' || el.disabled;
+          }), true, 'guest must not be able to start');
+          if (process.env.WB_MOBILE_CAPTURE_DIR) {
+            await host._send('Page.bringToFront');
+            await host.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-host-default.png`));
+            await guest._send('Page.bringToFront');
+            await guest.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-guest-default.png`));
+          }
+          report.hostRoster = await checkRoomRoster(host, count, [...base, '#startGameBtn'], width, height);
+          report.guestRoster = await checkRoomRoster(guest, count, base, width, height);
+          console.log(`  room ${width}x${height}: default geometry and roster checked`);
+
+          // A real keyboard activation should expose the native disclosure.
+          await host.focus(`${roomSettings} > summary`);
+          await host.press('Enter');
+          assert.equal(await host.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open), true);
+          await openRoomSettings(guest);
+          await guest._hitTarget('#roomRoundTime');
+          await selectRoundTime(host, '#roomRoundTime', 30);
+          await assertSelectedTime(guest, '#roomRoundTime', 30, true);
+          report.hostExpanded = await lobbyGeometry(host, ['#roomRoundTime'], 'host expanded', width);
+          report.guestExpanded = await lobbyGeometry(guest, ['#roomRoundTime'], 'guest expanded', width);
+          if (process.env.WB_MOBILE_CAPTURE_DIR) {
+            await host.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-host-expanded.png`));
+            await guest.screenshot(path.join(process.env.WB_MOBILE_CAPTURE_DIR, `room-${width}x${height}-guest-expanded.png`));
+          }
+          const longCategory = '#categoryTogglesRow [data-category="noun_adj_verb"]';
+          await host._hitTarget(longCategory);
+          report.hostLongCategory = await lobbyGeometry(host, [longCategory], 'host expanded long category', width);
+          const categoryBox = report.hostLongCategory.elements[longCategory];
+          assert.ok(categoryBox.width >= 44 && categoryBox.height >= 44,
+            `long category hit target must be at least 44x44: ${JSON.stringify(categoryBox)}`);
+          assert.match(await host.evaluate(sel => document.querySelector(sel).textContent, longCategory), /nouns.*adjectives.*verbs/i);
+          console.log(`  room ${width}x${height}: expanded settings checked`);
+          const category = '#categoryTogglesRow [data-category="countries"]';
+          await host.tap(category);
+          await guest.waitForFunction(() => document.querySelector('#categoryTogglesRow [data-category="countries"]')?.classList.contains('inactive'));
+          assert.equal(await guest.evaluate(sel => document.querySelector(sel).getAttribute('aria-disabled'), category), 'true');
+          await guest.tap(category);
+          assert.equal(await guest.evaluate(sel => document.querySelector(sel).classList.contains('inactive'), category), true);
+          await host.tap(`${roomSettings} > summary`);
+          assert.equal(await host.evaluate(() => document.querySelector('#roomRoundTime').closest('details').open), false);
+          await openRoomSettings(host);
+          assert.equal(await host.evaluate(() => document.querySelector('#roomRoundTime').value), '30');
+          assert.equal(await host.evaluate(sel => document.querySelector(sel).classList.contains('inactive'), category), true);
+          await host.tap(`${roomSettings} > summary`);
+          await guest.tap(`${roomSettings} > summary`);
+          for (const page of pages) await markReady(page);
+          await host.waitForFunction(() => !document.querySelector('#startGameBtn').disabled);
+          // Reset scroll after exercising expanded controls before measuring default.
+          for (const page of [host, guest]) await page.evaluate(() => {
+            document.querySelector('#roomLobbyScreen').scrollTop = 0;
+            window.scrollTo(0, 0);
+          });
+          report.hostReady = await lobbyGeometry(host, [...base, '#startGameBtn'], 'host all ready', width);
+          report.guestReady = await lobbyGeometry(guest, base, 'guest all ready', width);
+          assert.equal(report.hostReady.elements['#startGameBtn'].disabled, false);
+          if (process.env.WB_MOBILE_CAPTURE_DIR) {
+            const dir = process.env.WB_MOBILE_CAPTURE_DIR;
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, `room-${width}x${height}-geometry.json`), JSON.stringify(report, null, 2));
+            await host.screenshot(path.join(dir, `room-${width}x${height}-host.png`));
+            await guest.screenshot(path.join(dir, `room-${width}x${height}-guest.png`));
+          }
+          for (const page of pages) assert.deepEqual(page.pageErrors, []);
+          console.log(`  room ${width}x${height}: all-ready geometry checked`);
+        } finally {
+          for (const page of pages) await page.close();
+        }
+      }
+    });
+
     await test('time per word: solo mobile choices and live 20/30 second timers', async () => {
       for (const seconds of [20, 30]) {
         const page = await openClient(browser, server.origin);
@@ -639,6 +861,8 @@ async function run() {
         try {
           const code = await createRoom(host);
           await joinRoom(guest, code);
+          await openRoomSettings(host);
+          await openRoomSettings(guest);
           await assertSelectedTime(host, '#roomRoundTime', 10, false);
           await assertSelectedTime(guest, '#roomRoundTime', 10, true);
           for (const choice of [10, 20, 30, 60, seconds]) {
@@ -652,6 +876,7 @@ async function run() {
           await assertSelectedTime(guest, '#roomRoundTime', seconds, true);
           await reload(guest);
           await waitForLobby(guest);
+          await openRoomSettings(guest);
           await assertSelectedTime(guest, '#roomRoundTime', seconds, true);
           await Promise.all([markReady(host), markReady(guest)]);
           const started = Date.now();

@@ -73,6 +73,59 @@ async function run() {
     await page.evaluate(() => document.querySelector('#wordInput').select());
     await page._send('Input.insertText', { text: 'a'.repeat(25) });
     assert.equal((await page.evaluate(() => document.querySelector('#wordInput').value)).length, 20);
+    // Some browser edits deliver input without a usable beforeinput snapshot.
+    // Seed through the app, then emulate that post-mutation input event.
+    await page.evaluate(() => document.querySelector('#wordInput').select());
+    await page._send('Input.insertText', { text: 'abcdefghijklmnopqrst' });
+    assert.equal(await page.evaluate(() => document.querySelector('#wordInput').value), 'abcdefghijklmnopqrst');
+    const noBeforeInput = await page.evaluate(() => {
+      const input = document.querySelector('#wordInput');
+      input.setSelectionRange(1, 1);
+      input.value = 'aXYbcdefghijklmnopqrst';
+      input.setSelectionRange(3, 3);
+      input.dispatchEvent(new InputEvent('input', {
+        bubbles: true, cancelable: false, inputType: 'insertText', data: 'XY'
+      }));
+      return { value: input.value, start: input.selectionStart, end: input.selectionEnd,
+        focused: document.activeElement === input };
+    });
+    assert.deepEqual(noBeforeInput, {
+      value: 'abcdefghijklmnopqrst', start: 1, end: 1, focused: true
+    }, 'over-cap insertion without beforeinput must preserve the whole draft and suffix');
+    const replacementWithoutBeforeInput = await page.evaluate(() => {
+      const input = document.querySelector('#wordInput');
+      input.setSelectionRange(1, 3);
+      input.value = 'aWXYZdefghijklmnopqrst';
+      input.setSelectionRange(5, 5);
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: false,
+        inputType: 'insertFromPaste', data: 'WXYZ' }));
+      return { value: input.value, start: input.selectionStart, end: input.selectionEnd };
+    });
+    assert.deepEqual(replacementWithoutBeforeInput,
+      { value: 'aWXdefghijklmnopqrst', start: 3, end: 3 },
+      'over-cap replacement without beforeinput must retain unselected text');
+    await page.evaluate(() => document.querySelector('#wordInput').select());
+    await page._send('Input.insertText', { text: 'a'.repeat(20) });
+    const repeated = await page.evaluate(() => {
+      const input = document.querySelector('#wordInput');
+      input.setSelectionRange(10, 10);
+      input.value = 'a'.repeat(21);
+      input.setSelectionRange(11, 11);
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: false,
+        inputType: 'insertText', data: 'a' }));
+      return { value: input.value, caret: input.selectionStart };
+    });
+    assert.deepEqual(repeated, { value: 'a'.repeat(20), caret: 10 },
+      'the post-edit caret must disambiguate insertion among repeated characters');
+    await page.evaluate(() => document.querySelector('#wordInput').select());
+    await page._send('Input.insertText', { text: 'abcdefghijklmnopqrst' });
+    await page.evaluate(() => document.querySelector('#wordInput').setSelectionRange(1, 3));
+    await page._send('Input.insertText', { text: 'WXYZ' });
+    assert.deepEqual(await page.evaluate(() => {
+      const input = document.querySelector('#wordInput');
+      return { value: input.value, start: input.selectionStart, end: input.selectionEnd };
+    }), { value: 'aWXdefghijklmnopqrst', start: 3, end: 3 },
+    'over-cap replacement must preserve the unselected suffix and limit inserted text');
     await page.evaluate(() => document.querySelector('#wordInput').select());
     for (const letter of 'art') await page.press(letter);
     assert.equal((await page.evaluate(() => document.querySelector('#wordInput').value)).toLowerCase(), 'art');
@@ -172,6 +225,194 @@ async function run() {
     assert.deepEqual(page.pageErrors, []);
     await page.close();
     console.log('PASS resumed input keeps drafts while dictionary and categories load independently');
+
+    // Restore directly into the result phase while the lookup is ready but
+    // category tags are still in flight. A supplied valid example may be
+    // shown immediately or safely rendered when the tags arrive.
+    page = await browser.newPage({ origin: server.origin, width: 320, height: 568,
+      initScripts: [delayDictionary, `localStorage.setItem('wb_comfort_mode', 'true')`] });
+    await page.goto(server.origin + '/');
+    await page.waitForFunction(() => window.__socket && window.__dictionaryGates['/word_lookup.json'] &&
+      window.__dictionaryGates['/word_categories.json']);
+    await page.evaluate(() => window.__dictionaryGates['/word_lookup.json']());
+    await page.waitForFunction(() => wordLookupReady && !wordCategoriesReady);
+    const paused = snapshot();
+    paused.state = 'paused';
+    paused.categories = { noun_adj_verb: true, countries: false, us_states: false, us_cities: false };
+    paused.pauseDeadline = Date.now() + 30000;
+    paused.lastRoundEnd = { round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 30,
+      results: [], examples: ['adapt'] };
+    await page.evaluate(state => {
+      window.__socket.fire('nameConfirmed', { playerId: 'p1', name: 'Tester', resumeToken: 'native-token', resumed: true });
+      window.__socket.fire('roomStateRestored', state);
+    }, paused);
+    await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'resultScreen');
+    await page.evaluate(() => window.__dictionaryGates['/word_categories.json']());
+    await page.waitForFunction(() => wordCategoriesReady);
+    await page.waitForFunction(() => document.querySelector('#exampleWord')?.textContent === 'adapt');
+    assert.equal(await page.evaluate(() => document.querySelector('.screen.active')?.id), 'resultScreen');
+    // Czechia is a country-only dictionary entry, whereas cabala is enabled.
+    assert.deepEqual(await page.evaluate(() => ({
+      excluded: validateClientWord('czechia', 'C', 'A').valid,
+      enabled: validateClientWord('cabala', 'C', 'A').valid
+    })), { excluded: false, enabled: true });
+    await page.evaluate(() => window.__socket.fire('roundEnd', {
+      round: 1, totalRounds: 10, pair: ['C', 'A'], pauseTime: 30,
+      results: [], examples: ['czechia']
+    }));
+    assert.notEqual(await page.evaluate(() => document.querySelector('#exampleWord').textContent), 'czechia',
+      'an example excluded by the room categories must not appear after category data loads');
+    await page.evaluate(() => window.__socket.fire('roundStart', {
+      round: 2, totalRounds: 10, startLetter: 'C', endLetter: 'A',
+      deadline: Date.now() + 30000, timeLeft: 30, matchId: 'native-test'
+    }));
+    await page.waitForFunction(() => isWordInputOpen() && !document.querySelector('#wordInput').disabled);
+    await page.focus('#wordInput');
+    await page._send('Input.insertText', { text: 'czechia' });
+    await page.press('Enter');
+    assert.match(await page.evaluate(() => document.querySelector('#wordFeedback').textContent), /selected categories/i);
+    assert.equal(await page.evaluate(() => window.__socketEmits.filter(item => item.event === 'submitWord').length), 0,
+      'submissions must still enforce category filtering');
+    assert.deepEqual(page.pageErrors, []);
+    await page.close();
+    console.log('PASS paused restore examples and strict category validation after delayed tags');
+
+    // Hold the result entrance between scheduling and activation to exercise
+    // data arriving in that gap, even when phase screens normally switch
+    // synchronously in this configuration.
+    page = await browser.newPage({ origin: server.origin, width: 320, height: 568, initScripts: [delayDictionary] });
+    await page.goto(server.origin + '/');
+    await page.waitForFunction(() => window.__socket && window.__dictionaryGates['/word_lookup.json'] &&
+      window.__dictionaryGates['/word_categories.json']);
+    await page.evaluate(() => window.__dictionaryGates['/word_lookup.json']());
+    await page.waitForFunction(() => wordLookupReady && !wordCategoriesReady);
+    const playing = snapshot();
+    playing.categories = paused.categories;
+    await page.evaluate(state => {
+      window.__socket.fire('nameConfirmed', { playerId: 'p1', name: 'Tester', resumeToken: 'native-token', resumed: true });
+      window.__socket.fire('roomStateRestored', state);
+      const originalShowScreen = showScreen;
+      showScreen = (id, instant) => {
+        if (id === 'resultScreen') {
+          window.__activateResult = () => {
+            showScreen = originalShowScreen;
+            originalShowScreen(id, instant);
+          };
+        } else {
+          originalShowScreen(id, instant);
+        }
+      };
+      window.__socket.fire('roundEnd', {
+        round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 30,
+        results: [], examples: ['adapt']
+      });
+    }, playing);
+    assert.equal(await page.evaluate(() => document.querySelector('.screen.active')?.id), 'gameScreen');
+    await page.evaluate(() => window.__dictionaryGates['/word_categories.json']());
+    await page.waitForFunction(() => wordCategoriesReady);
+    assert.equal(await page.evaluate(() => document.querySelector('.screen.active')?.id), 'gameScreen');
+    await page.evaluate(() => window.__activateResult());
+    assert.equal(await page.evaluate(() => document.querySelector('.screen.active')?.id), 'resultScreen');
+    assert.equal(await page.evaluate(() => document.querySelector('#exampleWord').textContent), 'adapt',
+      'data arriving before result activation must be rendered on entrance');
+    assert.deepEqual(page.pageErrors, []);
+    await page.close();
+    console.log('PASS delayed categories during result entrance');
+
+    for (const outcome of ['next round', 'expired deadline']) {
+      page = await browser.newPage({ origin: server.origin, width: 320, height: 568, initScripts: [delayDictionary] });
+      await page.goto(server.origin + '/');
+      await page.waitForFunction(() => window.__socket && window.__dictionaryGates['/word_lookup.json'] &&
+        window.__dictionaryGates['/word_categories.json']);
+      await page.evaluate(() => window.__dictionaryGates['/word_lookup.json']());
+      await page.waitForFunction(() => wordLookupReady && !wordCategoriesReady);
+      const state = { ...paused, pauseDeadline: Date.now() + 30000 };
+      await page.evaluate(state => {
+        window.__socket.fire('nameConfirmed', { playerId: 'p1', name: 'Tester', resumeToken: 'native-token', resumed: true });
+        window.__socket.fire('roomStateRestored', state);
+      }, state);
+      await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'resultScreen');
+      const before = await page.evaluate(() => document.querySelector('#examplesContainer').innerHTML);
+      if (outcome === 'next round') {
+        await page.evaluate(() => window.__socket.fire('roundStart', {
+          round: 2, totalRounds: 10, startLetter: 'A', endLetter: 'T',
+          deadline: Date.now() + 30000, timeLeft: 30, matchId: 'native-test'
+        }));
+        await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'gameScreen');
+      } else {
+        await page.evaluate(() => { serverClockOffset = 60000; });
+      }
+      await page.evaluate(() => window.__dictionaryGates['/word_categories.json']());
+      await page.waitForFunction(() => wordCategoriesReady);
+      assert.equal(await page.evaluate(() => document.querySelector('#examplesContainer').innerHTML), before,
+        `late category data must not rerender after ${outcome}`);
+      assert.equal(await page.evaluate(() => resultAlternatives), null,
+        `late category data must not start a carousel after ${outcome}`);
+      assert.equal(await page.evaluate(() => document.querySelector('.screen.active')?.id),
+        outcome === 'next round' ? 'gameScreen' : 'resultScreen');
+      assert.deepEqual(page.pageErrors, []);
+      await page.close();
+    }
+    console.log('PASS delayed examples do not revive a past phase or deadline');
+
+    // Solo admits as soon as lookup data is available and uses all categories.
+    // A filtered multiplayer room, in contrast, must wait for category tags.
+    const categoryFailureGate = `(() => {
+      const original = window.fetch.bind(window);
+      window.fetch = (url, ...args) => url === '/word_categories.json'
+        ? new Promise((resolve, reject) => { window.__rejectCategories = () => reject(new Error('test category failure')); })
+        : original(url, ...args);
+    })()`;
+    for (const categoryState of ['blocked', 'unavailable']) {
+      page = await browser.newPage({ origin: server.origin, width: 320, height: 568,
+        initScripts: [categoryFailureGate] });
+      await page.goto(server.origin + '/');
+      await page.waitForFunction(() => window.__socket && window.__rejectCategories && wordLookupReady);
+      if (categoryState === 'unavailable') {
+        await page.evaluate(() => window.__rejectCategories());
+        await page.waitForFunction(() => wordDataFailed);
+      }
+      const filtered = snapshot();
+      filtered.categories.countries = false;
+      await page.evaluate(state => {
+        window.__socket.fire('nameConfirmed', { playerId: 'p1', name: 'Tester', resumeToken: 'native-token', resumed: true });
+        window.__socket.fire('roomStateRestored', state);
+      }, filtered);
+      await page.waitForFunction(() => isWordInputOpen());
+      await page.focus('#wordInput');
+      await page._send('Input.insertText', { text: 'art' });
+      await page.press('Enter');
+      assert.equal(await page.evaluate(() => window.__socketEmits.filter(item => item.event === 'submitWord').length), 0,
+        `filtered multiplayer must fail closed with categories ${categoryState}`);
+      assert.match(await page.evaluate(() => document.querySelector('#wordFeedback').textContent),
+        categoryState === 'blocked' ? /dictionary loading/i : /dictionary unavailable/i);
+      assert.equal(await page.evaluate(() => document.querySelector('#wordInput').value.toLowerCase()), 'art');
+      assert.deepEqual(page.pageErrors, []);
+      await page.close();
+
+      page = await browser.newPage({ origin: server.origin, width: 320, height: 568,
+        initScripts: [categoryFailureGate] });
+      await page.goto(server.origin + '/');
+      await page.waitForFunction(() => window.__rejectCategories && wordLookupReady);
+      if (categoryState === 'unavailable') {
+        await page.evaluate(() => window.__rejectCategories());
+        await page.waitForFunction(() => wordDataFailed);
+      }
+      assert.equal(await page.evaluate(() => wordCategoriesReady), false);
+      await page.click('#soloBtn');
+      await page.waitForFunction(() => soloMode && isWordInputOpen());
+      await page.evaluate(() => { currentStartLetter = 'A'; currentEndLetter = 'B'; });
+      await page.focus('#wordInput');
+      await page._send('Input.insertText', { text: 'arab' });
+      await page.press('Enter');
+      assert.equal(await page.evaluate(() => submitted), true,
+        `solo valid answer must submit with categories ${categoryState}`);
+      await page.waitForFunction(() => soloScore > 0 && document.querySelector('.screen.active')?.id === 'resultScreen');
+      assert.deepEqual(page.pageErrors, []);
+      await page.close();
+    }
+    console.log('PASS solo lookup-only scoring and filtered multiplayer fail-closed without categories');
+
     soloServer = await startStaticServer(root, { socketClient: false });
     page = await browser.newPage({ origin: soloServer.origin, width: 320, height: 568 });
     await page.goto(soloServer.origin + '/');

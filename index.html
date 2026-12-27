@@ -100,41 +100,61 @@
 
     <!-- ── ROOM LOBBY SCREEN ────────────────────────── -->
     <div id="roomLobbyScreen" class="screen">
-      <h1 class="arcade-title small">ROOM LOBBY</h1>
-      <div id="roomCodeDisplay" class="room-code-display" aria-label="Room code">
-        <span class="room-code-label">ROOM CODE</span>
-        <span id="roomCodeValue" class="room-code-value"></span>
+      <h1 class="arcade-title small">Room lobby</h1>
+      <div id="roomCodeDisplay" class="room-code-display">
+        <div class="room-code-identity">
+          <span class="room-code-label">Room code</span>
+          <span id="roomCodeSpoken" class="sr-only"></span>
+          <span id="roomCodeValue" class="room-code-value" aria-hidden="true"></span>
+        </div>
         <div class="room-code-buttons">
-          <button id="copyRoomCodeBtn" class="arcade-btn arcade-btn-small" type="button">COPY CODE</button>
-          <button id="copyInviteLinkBtn" class="arcade-btn arcade-btn-small" type="button">COPY LINK</button>
+          <button id="copyRoomCodeBtn" class="arcade-btn arcade-btn-small" type="button">Copy code</button>
+          <button id="copyInviteLinkBtn" class="arcade-btn arcade-btn-small" type="button">Copy link</button>
         </div>
       </div>
-      <div id="roomPlayersList" class="players-list" aria-label="Players in this room"></div>
-      <div id="categoryToggles" class="category-toggles">
-        <div class="category-toggles-header">
-          <span class="category-toggles-title" id="categoryTogglesLabel">WORD CATEGORIES</span>
-          <span class="category-toggles-subtitle" id="categoryTogglesSubtitle"></span>
+      <section class="room-roster" aria-labelledby="roomRosterTitle">
+        <div class="room-roster-header">
+          <h2 id="roomRosterTitle">Players</h2>
+          <p id="roomReadyStatus" aria-live="polite">0 of 0 ready</p>
         </div>
-        <div class="category-toggles-row" id="categoryTogglesRow" role="group" aria-labelledby="categoryTogglesLabel">
-          <!-- toggles rendered by JS -->
+        <ul id="roomPlayersList" class="players-list" role="list" aria-labelledby="roomRosterTitle"></ul>
+        <p id="roomRosterScrollHint" hidden><span aria-hidden="true">↕</span> Scroll for more players</p>
+      </section>
+      <details id="roomSettings" class="room-settings">
+        <summary>
+          <span class="room-settings-title">Room settings</span>
+          <span class="room-settings-meta">
+            <span id="roomTimeSummary">10 sec</span>
+            <span id="roomCategoriesSummary">All categories</span>
+          </span>
+        </summary>
+        <div class="room-settings-content">
+          <div class="round-time-field room-round-time-field">
+            <div>
+              <label class="form-label" for="roomRoundTime">Time per word</label>
+              <span id="roomRoundTimeHint" class="room-round-time-hint">Set by the host</span>
+            </div>
+            <select id="roomRoundTime" class="round-time-select" aria-describedby="roomRoundTimeHint" disabled>
+              <option value="10" selected>10 seconds</option>
+              <option value="20">20 seconds</option>
+              <option value="30">30 seconds</option>
+              <option value="60">60 seconds</option>
+            </select>
+          </div>
+          <div id="categoryToggles" class="category-toggles">
+            <div class="category-toggles-header">
+              <h2 class="category-toggles-title" id="categoryTogglesLabel">Word categories</h2>
+              <span class="category-toggles-subtitle" id="categoryTogglesSubtitle"></span>
+            </div>
+            <div class="category-toggles-row" id="categoryTogglesRow" role="group" aria-labelledby="categoryTogglesLabel">
+              <!-- toggles rendered by JS -->
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="round-time-field room-round-time-field">
-        <div>
-          <label class="form-label" for="roomRoundTime">Time per word</label>
-          <span id="roomRoundTimeHint" class="room-round-time-hint">Set by the host</span>
-        </div>
-        <select id="roomRoundTime" class="round-time-select" aria-describedby="roomRoundTimeHint" disabled>
-          <option value="10" selected>10 seconds</option>
-          <option value="20">20 seconds</option>
-          <option value="30">30 seconds</option>
-          <option value="60">60 seconds</option>
-        </select>
-      </div>
-      <p id="roomReadyStatus" class="waiting-text" aria-live="polite">0/0 ready</p>
+      </details>
       <div class="room-lobby-btns">
         <button id="readyUpLobbyBtn" class="arcade-btn arcade-btn-primary" type="button" aria-pressed="false">READY UP</button>
-        <button id="startGameBtn" class="arcade-btn arcade-btn-primary" type="button" style="display:none;" disabled>START GAME</button>
+        <button id="startGameBtn" class="arcade-btn arcade-btn-primary" type="button" hidden disabled>START GAME</button>
         <button id="leaveRoomLobbyBtn" class="arcade-btn arcade-btn-secondary arcade-btn-small" type="button">LEAVE ROOM</button>
       </div>
     </div>
@@ -336,9 +356,9 @@
   </div>
 
   <!-- ── CHALLENGE MODAL ────────────────────────────── -->
-  <div id="challengeModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="challengeModalTitle">
+  <div id="challengeModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="challengeModalTitle" aria-describedby="challengeModalMsg">
     <div class="modal-content challenge-modal-content">
-      <div id="challengeModalTitle" class="modal-title challenge-title">CHALLENGE!</div>
+      <h2 id="challengeModalTitle" class="modal-title challenge-title" tabindex="-1">CHALLENGE!</h2>
       <p id="challengeModalMsg" class="modal-text"></p>
       <div id="challengeModalCats" class="challenge-modal-cats"></div>
       <div id="challengeModalBtns" class="challenge-buttons"></div>

@@ -510,6 +510,8 @@ function showScreen(screenId, instant = false) {
   }
 
   const current = document.querySelector('.screen.active');
+  const enteringRoom = screenId === 'roomLobbyScreen' && current?.id !== screenId;
+  if (enteringRoom) $('roomSettings').open = false;
   // Background tabs throttle/disable CSS animations, so animationend may never
   // arrive. Route immediately when hidden and keep a wall-clock fallback for
   // every transition so reconnect/restore state cannot be stuck off-screen.
@@ -528,6 +530,8 @@ function showScreen(screenId, instant = false) {
       current.classList.remove('active', 'exiting');
       const next = $(screenId);
       next.classList.add('active');
+      if (screenId === 'resultScreen') refreshPendingResultAlternatives();
+      if (enteringRoom) resetRoomLobbyScroll();
     };
     _pendingTransition = { el: current, handler };
     current.addEventListener('animationend', handler, { once: true });
@@ -538,6 +542,8 @@ function showScreen(screenId, instant = false) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active', 'exiting'));
     _pendingTransition = null;
     $(screenId).classList.add('active');
+    if (screenId === 'resultScreen') refreshPendingResultAlternatives();
+    if (enteringRoom) resetRoomLobbyScroll();
   }
 }
 
@@ -797,6 +803,7 @@ function loadWordLookup() {
         wordLookupClient[key] = new Set(data[key]);
       }
       wordLookupReady = true;
+      refreshPendingResultAlternatives();
       console.log('Word lookup loaded:', Object.keys(wordLookupClient).length, 'pairs');
     })
     .catch(err => { wordDataFailed = true; console.error('Failed to load word lookup:', err); });
@@ -808,9 +815,14 @@ function loadWordCategories() {
     .then(data => {
       wordCategoriesClient = data || {};
       wordCategoriesReady = true;
+      refreshPendingResultAlternatives();
       console.log('Word categories loaded:', Object.keys(wordCategoriesClient).length, 'words');
     })
     .catch(err => { wordDataFailed = true; console.error('Failed to load word categories:', err); });
+}
+
+function categoryFilterNeedsTags() {
+  return Object.values(roomCategories).some(v => v === false);
 }
 
 function validateClientWord(word, startLetter, endLetter) {
@@ -826,8 +838,7 @@ function validateClientWord(word, startLetter, endLetter) {
   const words = wordLookupClient[key];
   if (!words || !words.has(w)) return { valid: false, reason: 'Word not in dictionary' };
 
-  const hasDisabled = Object.values(roomCategories).some(v => v === false);
-  if (hasDisabled) {
+  if (categoryFilterNeedsTags()) {
     const wordCats = wordCategoriesClient[w];
     if (!wordCats || wordCats.length === 0 || !wordCats.some(cat => roomCategories[cat])) {
       return { valid: false, reason: 'Word not in selected categories' };
@@ -865,6 +876,30 @@ function updateOnlinePlayersList(list) {
     `).join('');
 }
 
+function updateRoomRosterOverflow() {
+  const list = $('roomPlayersList');
+  const hint = $('roomRosterScrollHint');
+  const canScroll = list.clientHeight > 0 && list.scrollHeight > list.clientHeight + 1;
+  hint.hidden = !canScroll;
+  if (canScroll) {
+    list.tabIndex = 0;
+    list.setAttribute('aria-describedby', hint.id);
+  } else {
+    list.removeAttribute('tabindex');
+    list.removeAttribute('aria-describedby');
+  }
+}
+
+function resetRoomLobbyScroll() {
+  window.scrollTo(0, 0);
+  $('roomPlayersList').scrollTop = 0;
+  updateRoomRosterOverflow();
+}
+
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(updateRoomRosterOverflow).observe($('roomPlayersList'));
+}
+
 function renderRoomLobby() {
   if (!myRoomCode) return;
 
@@ -873,26 +908,36 @@ function renderRoomLobby() {
     .split('')
     .map(c => `<span class="code-char">${escapeHtml(c)}</span>`)
     .join('');
+  $('roomCodeSpoken').textContent = myRoomCode.split('').join(' ');
 
   const list = $('roomPlayersList');
+  const scrollTop = list.scrollTop;
   list.innerHTML = players.map(p => {
     const isYou = p.id === myPlayerId;
     const isRoomHost = p.id === roomHostId;
     const connected = p.connected !== false;
     const readyLabel = !connected ? 'Reconnecting' : (p.ready ? 'Ready' : 'Not ready');
     return `
-      <div class="player-item${p.ready && connected ? ' ready' : ''}${isRoomHost ? ' host' : ''}${connected ? '' : ' reconnecting'}">
+      <li class="player-item${p.ready && connected ? ' ready' : ''}${isRoomHost ? ' host' : ''}${connected ? '' : ' reconnecting'}">
         <div class="player-name">
-          <span class="player-name-text">${escapeHtml(p.name)}${isYou ? ' (you)' : ''}${isRoomHost ? '<span class="host-crown" aria-label="Host">Host</span>' : ''}${p.comfortMode ? '<span class="comfort-badge" aria-label="Comfort mode enabled">Comfort</span>' : ''}</span>
+          <span class="player-name-text">${escapeHtml(p.name)}</span>
+          ${isYou || isRoomHost || p.comfortMode ? `<span class="room-player-tags">
+            ${isYou ? '<span class="room-player-tag">You</span>' : ''}
+            ${isRoomHost ? '<span class="room-player-tag host-crown">Host</span>' : ''}
+            ${p.comfortMode ? '<span class="room-player-tag comfort-badge">Comfort</span>' : ''}
+          </span>` : ''}
         </div>
-        <span class="ready-badge ${p.ready && connected ? 'ready-on' : 'ready-off'}" aria-label="${readyLabel}">${!connected ? 'Reconnecting' : (p.ready ? 'Ready' : 'Not ready')}</span>
-      </div>
+        <span class="ready-badge ${p.ready && connected ? 'ready-on' : 'ready-off'}">${readyLabel}</span>
+      </li>
     `;
   }).join('');
+  list.scrollTop = scrollTop;
+  updateRoomRosterOverflow();
 
   const readyCount = players.filter(p => p.ready && p.connected !== false).length;
   const status = $('roomReadyStatus');
-  status.textContent = `${readyCount} of ${players.length} ready`;
+  const readyText = `${readyCount} of ${players.length} ready`;
+  if (status.textContent !== readyText) status.textContent = readyText;
 
   // Ready Up button reflects own state
   const me = players.find(p => p.id === myPlayerId);
@@ -901,25 +946,19 @@ function renderRoomLobby() {
     readyBtn.textContent = 'READY';
     readyBtn.setAttribute('aria-pressed', 'true');
     readyBtn.disabled = true;
-    readyBtn.classList.remove('pulsing');
   } else {
     readyBtn.textContent = 'READY UP';
     readyBtn.setAttribute('aria-pressed', 'false');
     readyBtn.disabled = false;
-    readyBtn.classList.add('pulsing');
   }
 
   // Start Game button. Disconnected (reconnecting) members are not live, so
   // the host cannot start until every player is connected and ready.
   const startBtn = $('startGameBtn');
-  if (isHost) {
-    startBtn.style.display = 'inline-block';
-    const allReady = players.length >= 2 && players.every(p => p.ready && p.connected !== false);
-    startBtn.disabled = !allReady;
-    startBtn.setAttribute('aria-disabled', String(!allReady));
-  } else {
-    startBtn.style.display = 'none';
-  }
+  const allReady = players.length >= 2 && readyCount === players.length;
+  startBtn.hidden = !isHost;
+  startBtn.disabled = !isHost || !allReady;
+  startBtn.setAttribute('aria-disabled', String(startBtn.disabled));
 
   renderCategoryToggles();
   renderRoomRoundTime();
@@ -930,6 +969,7 @@ function renderRoomRoundTime() {
   if (!select) return;
   select.value = String(roomRoundTime);
   select.disabled = !myRoomCode || !isHost || !canSendRoomCommand();
+  $('roomTimeSummary').textContent = `${roomRoundTime} sec`;
 }
 
 function copyToClipboard(text) {
@@ -952,34 +992,35 @@ function renderCategoryToggles() {
   const container = $('categoryTogglesRow');
   if (!container) return;
 
-  const subtitle = $('categoryTogglesSubtitle');
-  if (subtitle) {
-    subtitle.textContent = isHost ? 'Tap to toggle' : 'Host only';
-    subtitle.classList.toggle('host-mode', isHost);
-    subtitle.classList.toggle('readonly-mode', !isHost);
-  }
+  $('categoryTogglesSubtitle').textContent = isHost ? '' : 'Set by the host';
+  $('categoryTogglesSubtitle').classList.toggle('readonly-mode', !isHost);
+  const activeCount = CATEGORY_ORDER.filter(cat => roomCategories[cat]).length;
+  $('roomCategoriesSummary').textContent = activeCount === CATEGORY_ORDER.length
+    ? 'All categories'
+    : `${activeCount} of ${CATEGORY_ORDER.length} categories`;
 
+  const focusedCategory = container.contains(document.activeElement)
+    ? document.activeElement.dataset.category : null;
   container.innerHTML = CATEGORY_ORDER.map(cat => {
     const isOn = !!roomCategories[cat];
     const label = CATEGORY_LABELS[cat] || cat;
     const stateClass = isOn ? 'active' : 'inactive';
     const disabledClass = isHost ? '' : 'disabled';
-    const disabledAttrs = isHost ? '' : 'tabindex="-1" aria-disabled="true"';
-    const role = isHost ? 'switch' : '';
-    const checked = isHost ? (isOn ? 'true' : 'false') : '';
     return `
       <button type="button"
               class="category-toggle ${stateClass} ${disabledClass}"
               data-category="${cat}"
-              role="${role}"
-              ${role ? `aria-checked="${checked}"` : ''}
-              aria-label="${escapeAttr(label)} ${isOn ? 'on' : 'off'}${isHost ? '' : ' (host only, read only)'}"
-              ${disabledAttrs}>
+              role="switch"
+              aria-checked="${isOn}"
+              ${isHost ? '' : 'disabled aria-disabled="true"'}>
         <span class="category-label">${escapeHtml(label)}</span>
         <span class="toggle-state" aria-hidden="true">${isOn ? 'On' : 'Off'}</span>
       </button>
     `;
   }).join('');
+  if (focusedCategory && isHost) {
+    container.querySelector(`[data-category="${focusedCategory}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 function stopPhaseTimers() {
@@ -1280,6 +1321,12 @@ $('onlinePlayers').addEventListener('click', (e) => {
   openChallengeSendModal(targetId, targetName);
 });
 
+function showChallengeModal() {
+  // Read the challenge before offering a decision, even in a short scrollport.
+  showModal('challengeModal', '#challengeModalTitle');
+  $('challengeModal').querySelector('.challenge-modal-content').scrollTop = 0;
+}
+
 function openChallengeSendModal(targetId, targetName) {
   challengeCategories = { ...DEFAULT_CHALLENGE_CATEGORIES };
 
@@ -1305,7 +1352,7 @@ function openChallengeSendModal(targetId, targetName) {
 
   $('cancelSendChallengeBtn').addEventListener('click', closeChallengeModal);
 
-  showModal('challengeModal', '#sendChallengeBtn');
+  showChallengeModal();
 }
 
 function openChallengeReceiveModal(challengerId, challengerName, categories) {
@@ -1341,7 +1388,7 @@ function openChallengeReceiveModal(challengerId, challengerName, categories) {
     closeChallengeModal();
   });
 
-  showModal('challengeModal', '#acceptChallengeBtn');
+  showChallengeModal();
 }
 
 function renderChallengeCategoryToggles() {
@@ -1742,15 +1789,46 @@ function sanitizeWord(edit = null) {
 
   // For insertion into existing text, limit the inserted portion first, so
   // pasting at the caret never silently discards the untouched suffix.
-  if (allowed.length > WORD_MAX_LENGTH && edit) {
-    const prefix = edit.value.slice(0, edit.start);
-    const suffix = edit.value.slice(edit.end);
-    if (raw.startsWith(prefix) && raw.endsWith(suffix) && raw.length >= prefix.length + suffix.length) {
-      const inserted = cleanWord(raw.slice(prefix.length, raw.length - suffix.length));
-      const kept = inserted.slice(0, Math.max(0, WORD_MAX_LENGTH - prefix.length - suffix.length));
-      sanitized = prefix + kept + suffix;
-      caretStart = caretEnd = prefix.length + kept.length;
+  if (allowed.length > WORD_MAX_LENGTH) {
+    let prefix;
+    let suffix;
+    if (edit && edit.value === currentWord && Number.isInteger(edit.start) &&
+        Number.isInteger(edit.end) && edit.start >= 0 && edit.start <= edit.end &&
+        edit.end <= edit.value.length &&
+        raw.startsWith(edit.value.slice(0, edit.start)) &&
+        raw.endsWith(edit.value.slice(edit.end)) &&
+        raw.length >= edit.start + edit.value.length - edit.end) {
+      prefix = edit.value.slice(0, edit.start);
+      suffix = edit.value.slice(edit.end);
+    } else {
+      // Infer the unchanged edges from the last sanitized draft. Limit the
+      // suffix to text after the actual post-edit selection: this disambiguates
+      // insertions among repeated characters without consuming the new text.
+      const previous = currentWord;
+      let suffixLength = 0;
+      while (suffixLength < previous.length && suffixLength < raw.length - end &&
+          previous[previous.length - 1 - suffixLength] === raw[raw.length - 1 - suffixLength]) {
+        suffixLength++;
+      }
+      let prefixLength = 0;
+      while (prefixLength < previous.length - suffixLength && prefixLength < start &&
+          previous[prefixLength] === raw[prefixLength]) {
+        prefixLength++;
+      }
+      prefix = previous.slice(0, prefixLength);
+      suffix = previous.slice(previous.length - suffixLength);
     }
+    const insertEnd = raw.length - suffix.length;
+    const inserted = cleanWord(raw.slice(prefix.length, insertEnd));
+    const kept = inserted.slice(0, Math.max(0, WORD_MAX_LENGTH - prefix.length - suffix.length));
+    sanitized = prefix + kept + suffix;
+    const mapPosition = position => {
+      if (position <= prefix.length) return position;
+      if (position >= insertEnd) return prefix.length + kept.length + position - insertEnd;
+      return prefix.length + Math.min(cleanWord(raw.slice(prefix.length, position)).length, kept.length);
+    };
+    caretStart = mapPosition(start);
+    caretEnd = mapPosition(end);
   }
 
   if (sanitized !== raw) {
@@ -1791,10 +1869,9 @@ function handleWordSubmit(event) {
     return;
   }
 
-  // A resumed round can arrive before either asynchronous dictionary fetch
-  // completes. Keep the draft editable; never report a valid word as invalid
-  // or bypass category validation while local data is incomplete.
-  if (!wordLookupReady || !wordCategoriesReady) {
+  // The lookup is always required; tags are required only when a category
+  // filter is active. Keep filtered drafts editable until tags are ready.
+  if (!wordLookupReady || (categoryFilterNeedsTags() && !wordCategoriesReady)) {
     wordField.removeAttribute('aria-invalid');
     setWordFeedback(wordDataFailed
       ? 'Dictionary unavailable. Please reload.'
@@ -2807,11 +2884,27 @@ socket.on('playerSubmitted', (data) => {
 
 let resultClock = null;
 let resultAlternatives = null;
+let pendingResultAlternatives = null;
 
 function clearResultTimers() {
   clearInterval(resultClock);
   clearInterval(resultAlternatives);
   resultClock = resultAlternatives = null;
+  pendingResultAlternatives = null;
+}
+
+function refreshPendingResultAlternatives() {
+  const pending = pendingResultAlternatives;
+  if (!pending || !wordLookupReady || !wordCategoriesReady) return;
+  if (pending.now() >= pending.deadline) {
+    pendingResultAlternatives = null;
+    return;
+  }
+  if (!$('resultScreen').classList.contains('active')) return;
+  pendingResultAlternatives = null;
+  clearInterval(resultAlternatives);
+  resultAlternatives = null;
+  renderRoundAlternatives(pending.data, pending.deadline, pending.now);
 }
 
 function rankByScore(entries) {
@@ -2978,6 +3071,9 @@ function applyRoundEnd(data, options = {}) {
     if (!remaining) clearResultTimers();
   };
   renderRoundAlternatives(data, deadline, now);
+  if ((!wordLookupReady || !wordCategoriesReady) && deadline > now()) {
+    pendingResultAlternatives = { data, deadline, now };
+  }
   showScreen('resultScreen', restore);
   $('resultScreen').scrollTop = 0;
   if (deadline > now()) resultClock = setInterval(updateResultClock, 100);
