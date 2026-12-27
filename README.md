@@ -17,7 +17,7 @@ Then open **http://localhost:3000** in two browser tabs.
 2. Choose the time per word: 10, 20, 30 or 60 seconds (default 10). In a room, the host also configures word categories; players ready up before the host starts.
 3. For each of 10 rounds, enter a word matching the displayed first and last letters (e.g., "about" for A...T) in the native text input.
 4. Submit using **Submit Word** or Enter. In multiplayer, the first valid submission gets a +1 speed bonus.
-5. Round results show your answer, the top multiplayer totals, and one alternate word at a time when available. Open **Full standings** to see all players' results. After 10 rounds the highest multiplayer total wins; solo tracks a best score separately for each duration.
+5. The round recap shows your answer and score. In multiplayer it also shows the whole group's ranks, answers, points earned, and totals, and marks the longest valid answers. One alternate word appears at a time when available. After 10 rounds the highest multiplayer total wins; solo tracks a best score separately for each duration.
 
 ## Game Rules
 

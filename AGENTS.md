@@ -55,14 +55,14 @@ node server.js
    - See letter pair (e.g., A...T)
    - Use the native text input to type a word starting with A and ending with T
    - Press **Submit Word** or Enter
-7. **Results** - See your answer and total, the top multiplayer scores, and an alternate word when available. Open **Full standings** for all players' results. After 10 rounds, the highest multiplayer score wins; solo records a best per duration.
+7. **Results** - See your answer and score in the round recap. In multiplayer, the recap shows everyone's rank, answer, points earned, and total together, with the longest valid answers marked. An alternate word appears when available. After 10 rounds, the highest multiplayer score wins; solo records a best per duration.
 
 ## Game Rules
 
 - **Word validation**: Must exist in dictionary, exact S-L match
 - **Word categories**: Host toggles which categories are active (noun/adjective/verb, countries, US states, US cities)
 - **Invalid word**: 0 points for that round
-- **Speed bonus**: First valid submission gets +1 point
+- **Scoring**: Multiplayer awards a point per character of a valid word (including hyphens) and +1 to the first valid submission. Solo awards 1 point per valid word and +1 for a valid submission within the first three seconds.
 - **Demonyms accepted**: american, french, arab, etc.
 - **Offensive terms filtered**: The build excludes entries matched by the profanity filter and supplementary list.
 - **Disconnection**: A transient disconnect reserves the seat during grace; permanent departure removes the player and forfeits a running match
@@ -92,6 +92,7 @@ node server.js
 ### Word Entry
 - Native text input supports mobile and hardware keyboards and paste; submit with the button or Enter.
 - On iOS, users may need to tap the input to open the keyboard if automatic focus does not open it.
+- When space is tight, play prioritizes the pair, timer, and word entry. With room to spare, multiplayer also shows who's waiting or has sent an answer, without revealing opponents' words.
 
 ### Word Categories
 - Host toggles noun/adjective/verb, countries, US states and US cities in the room lobby
@@ -125,7 +126,7 @@ node server.js
 - `playerJoined` / `playerRejoined` / `playerLeft` / `opponentDisconnected` - Roster/lifecycle updates
 - `roundStart({round, totalRounds, startLetter, endLetter, deadline, matchId, timeLeft})`
 - `playerSubmitted({playerId, playerName})`
-- `roundEnd({results, pair, round, totalRounds, pauseDeadline, pauseTime, examples})`
+- `roundEnd({results, pair, matchId, round, totalRounds, pauseDeadline, pauseTime, examples})` — each result includes both `priorScore` and authoritative `totalScore`; `points` already includes the bonus.
 - `gameEnd({players, rankings, winnerId, isTie, canPlayAgain})`
 - `gameReset` / `playAgainVote` / `categoriesUpdated` / `comfortModeUpdated` / `playerLobbyReady`
 - `roundTimeUpdated({roundTime})` - Authoritative lobby time per word

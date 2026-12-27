@@ -133,30 +133,79 @@ async function run() {
       console.log('PASS keyboard-height gameplay controls fit together without scrolling');
     } catch (error) { failures.push(`keyboard-height gameplay: ${error.message}`); console.error(`FAIL ${failures.at(-1)}`); }
 
-    try {
-      const page = await game(browser, server.origin, { width: 320, height: 568 });
+    for (const [width, height] of [[320, 360], [320, 568], [390, 640]]) try {
+      const page = await game(browser, server.origin, { width, height });
       pages.push(page);
+      // Mobile device metrics emulate a browser viewport, not an OS keyboard.
+      await page.setViewport(width, height, { mobile: true });
+      await page._send('Page.bringToFront');
+      await page.waitForFunction(() => wordLookupReady && wordCategoriesReady);
+      await page.tap('#wordInput');
+      await page._send('Input.insertText', { text: 'ar' });
+      await page.setViewport(width, Math.min(height, 360), { mobile: true });
+      assert.equal(await page.evaluate(() => document.querySelector('#wordInput').value.toLowerCase()), 'ar');
+      assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'focusing must not zoom');
+      await assertSimultaneous(page, controls, ['#wordInput', '#submitWordBtn'],
+        `${width}x${Math.min(height, 360)} above-keyboard gameplay`);
+      await page._send('Input.insertText', { text: 't' });
+      await page.press('Enter');
+      assert.deepEqual(await page.evaluate(() => window.__socketEmits.filter(item => item.event === 'submitWord')
+        .map(item => item.data)), [{ word: 'art', matchId: 'compact-match', round: 1 }]);
+      await page.evaluate(() => window.__socket.fire('roundStart', {
+        round: 1, totalRounds: 10, startLetter: 'B', endLetter: 'Y',
+        deadline: Date.now() + 30000, timeLeft: 30, matchId: 'stale-match'
+      }));
+      assert.deepEqual(await page.evaluate(() => {
+        const field = document.querySelector('#wordInput');
+        return [field.value.toLowerCase(), field.disabled, document.querySelector('#tile1').textContent];
+      }), ['art', true, 'A'], 'a stale match cannot replace the accepted entry');
+      await page.setViewport(width, height, { mobile: true });
+      await page.evaluate(() => window.__socket.fire('roundStart', {
+        round: 2, totalRounds: 10, startLetter: 'A', endLetter: 'T',
+        deadline: Date.now() + 30000, timeLeft: 30, matchId: 'compact-match'
+      }));
+      await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'gameScreen' &&
+        !document.querySelector('#wordInput').disabled && !document.querySelector('#wordInput').value);
+      await page.waitForFunction(() => document.activeElement.id === 'wordInput');
+      assert.equal(await page.evaluate(() => visualViewport.scale), 1);
+      assert.deepEqual(page.pageErrors, []);
+      console.log(`PASS mobile draft, submit and next focus ${width}x${height}`);
+    } catch (error) { failures.push(`mobile draft ${width}x${height}: ${error.message}`); console.error(`FAIL ${failures.at(-1)}`); }
+
+    for (const [width, height] of [[320, 568], [390, 640]]) try {
+      const page = await game(browser, server.origin, { width, height });
+      pages.push(page);
+      await page._send('Page.bringToFront');
       await page.evaluate(() => {
         const results = Array.from({ length: 8 }, (_, i) => ({
-          playerId: `p${i + 1}`, name: `Player${i + 1}`, word: 'art', isValid: true,
-          timeTaken: 1 + i / 10, points: 1, bonus: 0, totalScore: 8 - i
+          playerId: `p${i + 1}`, name: `Player${i + 1}LongNameXXXXX`,
+          word: i === 0 ? 'abcdefghijklmnopqrst' : i === 1 ? 'adapt' : i === 2 ? 'adult' : 'art',
+          isValid: i !== 0, timeTaken: 1 + i / 10, points: i === 0 ? 0 : i === 1 || i === 2 ? 5 : 3,
+          bonus: 0, priorScore: 8 - i,
+          totalScore: 8 - i + (i === 0 ? 0 : i === 1 || i === 2 ? 5 : 3)
         }));
-        window.__socket.fire('roundEnd', { results, pair: ['A', 'T'], round: 1,
-          totalRounds: 10, examples: ['art'], pauseTime: 30, pauseDeadline: Date.now() + 30000 });
+        window.__socket.fire('roundEnd', { results, pair: ['A', 'T'], round: 1, matchId: 'compact-match',
+          totalRounds: 10, examples: ['adrift'], pauseTime: 5, pauseDeadline: Date.now() + 5000 });
       });
       await page.waitForFunction(() => {
         const screen = document.querySelector('#resultScreen');
         return screen.classList.contains('active') && getComputedStyle(screen).opacity === '1' &&
-          !screen.getAnimations().some(animation => animation.playState === 'running');
+          !screen.getAnimations({ subtree: true }).some(animation => animation.playState === 'running');
       });
-      assert.equal(await page.evaluate(() => document.querySelector('#resultStandings').open), false);
       assert.equal(await page.evaluate(() => document.querySelectorAll('#resultScores .standing-row').length), 8);
-      await assertSimultaneous(page,
-        ['.result-heading', '#resultCards', '#podiumSection', '#examplesContainer', '#resultStandings summary'],
-        ['#resultStandings summary'], '320x568 eight-player collapsed recap');
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#resultScores .standing-row[data-longest="true"]')]
+        .map(row => row.dataset.playerId).sort()), ['p2', 'p3'],
+      'only tied longest valid answers are marked');
+      await assertSimultaneous(page, ['.result-heading',
+        ...Array.from({ length: 8 }, (_, i) => `#resultScores .standing-row[data-player-id="p${i + 1}"]`),
+        '#examplesContainer'], [], `${width}x${height} complete recap`);
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('#resultScores .standing-row')]
+        .every(row => /LongNameXXXXX/.test(row.textContent))), true);
+      assert.match(await page.evaluate(() => document.querySelector('#resultScores [data-player-id="p1"]').textContent),
+        /abcdefghijklmnopqrst.*invalid/i);
       assert.deepEqual(page.pageErrors, []);
-      console.log('PASS collapsed eight-player recap fits together without scrolling');
-    } catch (error) { failures.push(`collapsed recap: ${error.message}`); console.error(`FAIL ${failures.at(-1)}`); }
+      console.log(`PASS eight-player recap rows and longest ties at ${width}x${height}`);
+    } catch (error) { failures.push(`eight-player recap ${width}x${height}: ${error.message}`); console.error(`FAIL ${failures.at(-1)}`); }
 
     try {
       const page = await browser.newPage({ origin: server.origin, width: 568, height: 320,

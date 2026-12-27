@@ -219,6 +219,8 @@ function refreshInputAvailability() {
   if (!soloMode && (!socket.connected || browserOffline)) endWordPriming();
   const open = typeof isWordInputOpen === 'function' && isWordInputOpen();
   setWordEntryEnabled(open);
+  tryRoundWordFocus();
+  if (!soloMode && isGameScreenActive()) updateScoreHint();
 
   if (soloMode) {
     // Solo never depends on transport/registration state. Only replace a stale
@@ -305,7 +307,10 @@ socket.on('connect_error', (error) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') {
+    pendingRoundWordFocus = null;
+    return;
+  }
   retryAfterUserGesture();
 });
 
@@ -332,6 +337,7 @@ window.addEventListener('online', () => {
 // its grace window so the refreshed page can resume it. Never emit leaveRoom.
 window.addEventListener('pagehide', () => {
   pageHiding = true;
+  pendingRoundWordFocus = null;
   cancelResumeRetry();
   endWordPriming();
   setWordEntryEnabled(false);
@@ -493,7 +499,12 @@ function sfxReady() { if (comfortPrefs.motionOff) return; playBeep(700, 0.06); s
 let _pendingTransition = null;
 
 function showScreen(screenId, instant = false) {
+  const previousScreen = document.body.dataset.screen || document.querySelector('.screen.active')?.id;
+  if (previousScreen !== screenId && $('tutorialModal').classList.contains('active')) {
+    closeTutorialModal(false);
+  }
   if (screenId !== 'gameScreen') {
+    pendingRoundWordFocus = null;
     endWordPriming();
     setWordEntryEnabled(false);
   }
@@ -803,6 +814,7 @@ function loadWordLookup() {
         wordLookupClient[key] = new Set(data[key]);
       }
       wordLookupReady = true;
+      if (pendingRoundWordFocus) refreshInputAvailability();
       refreshPendingResultAlternatives();
       console.log('Word lookup loaded:', Object.keys(wordLookupClient).length, 'pairs');
     })
@@ -815,6 +827,7 @@ function loadWordCategories() {
     .then(data => {
       wordCategoriesClient = data || {};
       wordCategoriesReady = true;
+      if (pendingRoundWordFocus) refreshInputAvailability();
       refreshPendingResultAlternatives();
       console.log('Word categories loaded:', Object.keys(wordCategoriesClient).length, 'words');
     })
@@ -1039,6 +1052,8 @@ function stopPhaseTimers() {
 }
 
 function resetGamePhaseForLobby() {
+  readyForWordFocusRoom = null;
+  pendingRoundWordFocus = null;
   stopPhaseTimers();
   currentRound = 0;
   roundDeadline = null;
@@ -1050,13 +1065,13 @@ function resetGamePhaseForLobby() {
   playAgainVoted = false;
   finishedGameEnd = null;
   finishedVoterIds = [];
-  const submissions = $('submissionsStatus');
-  if (submissions) submissions.innerHTML = '';
   resetWordEntry();
   updateScoreHint();
 }
 
 function resetRoomState() {
+  readyForWordFocusRoom = null;
+  pendingRoundWordFocus = null;
   myRoomCode = null;
   roomRoundTime = 10;
   isHost = false;
@@ -1118,21 +1133,6 @@ function syncScoresFromRoster() {
     .filter(player => player.id !== myPlayerId)
     .reduce((sum, player) => sum + (player.score || 0), 0);
   updateScoreHint();
-}
-
-function renderSubmissionChipsFromRoster() {
-  const container = $('submissionsStatus');
-  if (!container) return;
-  container.innerHTML = '';
-  for (const player of players) {
-    if (player.id === myPlayerId || !player.submitted) continue;
-    const chip = document.createElement('div');
-    chip.className = 'submission-item';
-    chip.dataset.pid = player.id;
-    chip.setAttribute('aria-label', `${player.name} submitted`);
-    chip.textContent = player.name;
-    container.appendChild(chip);
-  }
 }
 
 function renderDisconnectBanner() {
@@ -1622,10 +1622,13 @@ $('joinRoomInput').addEventListener('keydown', (e) => {
   }
 });
 
-$('readyUpLobbyBtn').addEventListener('click', () => {
+$('readyUpLobbyBtn').addEventListener('click', (event) => {
   const me = players.find(p => p.id === myPlayerId);
   if (!me || me.ready) return;
   if (!emitRoomCommand('readyUp')) return;
+  // Ready does not itself start a round. Remember the intent, but do not
+  // hide the lobby or open an inactive keyboard while waiting for the host.
+  if (event.isTrusted) readyForWordFocusRoom = myRoomCode;
   sfxReady();
   me.ready = true;
   renderRoomLobby();
@@ -1689,6 +1692,9 @@ let wordComposing = false;
 let compositionJustEnded = false;
 let wordEdit = null;
 let wordPrimeTimer = null;
+let readyForWordFocusRoom = null;
+let submitFocusGesture = null;
+let pendingRoundWordFocus = null;
 
 function isGameScreenActive() {
   return $('gameScreen').classList.contains('active') &&
@@ -1729,12 +1735,19 @@ function setWordEntryEnabled(enabled) {
   if (!enabled && wordPrimeTimer) return;
   if (!enabled && document.activeElement === wordField) wordField.blur();
   wordField.disabled = !enabled;
+  $('wordForm').classList.toggle('word-locked', submitted);
   $('submitWordBtn').disabled = !enabled;
+  $('submitWordBtn').hidden = submitted;
   if (!enabled) {
     wordComposing = false;
     wordEdit = null;
     if (wordField.value !== currentWord) wordField.value = currentWord;
   }
+  updateWordCount();
+}
+
+function updateWordCount() {
+  $('wordCount').textContent = `${currentWord.length} / ${WORD_MAX_LENGTH}`;
 }
 
 function resetWordEntry() {
@@ -1745,13 +1758,15 @@ function resetWordEntry() {
   wordComposing = false;
   compositionJustEnded = false;
   wordEdit = null;
+  updateWordCount();
   setWordFeedback(WORD_DEFAULT_FEEDBACK);
 }
 
 // Use the actual answer input for iOS's trusted-focus requirement. If the
 // request fails, restore the lobby; a live/remote round never depends on this.
 function primeWordEntry() {
-  if (wordPrimeTimer || document.querySelector('.modal-overlay.active')) return;
+  if (wordPrimeTimer || document.hidden || !$('roomLobbyScreen').classList.contains('active') ||
+      document.querySelector('.modal-overlay.active')) return;
   $('gameScreen').classList.add('priming-word');
   resetWordEntry();
   wordField.placeholder = 'Waiting for the round…';
@@ -1836,10 +1851,11 @@ function sanitizeWord(edit = null) {
     wordField.setSelectionRange(caretStart, caretEnd, direction);
   }
   currentWord = sanitized;
+  updateWordCount();
   return allowed.length > WORD_MAX_LENGTH;
 }
 
-function handleWordSubmit(event) {
+function handleWordSubmit(initiator) {
   if (!isGameScreenActive() || submitted || wordComposing || compositionJustEnded) return;
 
   // No offline replay: a multiplayer submission typed while the transport or
@@ -1865,7 +1881,7 @@ function handleWordSubmit(event) {
   const word = currentWord.toLowerCase();
   if (!word) {
     setWordFeedback('Type a word first', 'error');
-    if (event.isTrusted) focusWordField($('submitWordBtn'));
+    if (initiator) focusWordField(initiator);
     return;
   }
 
@@ -1884,14 +1900,16 @@ function handleWordSubmit(event) {
     sfxInvalid();
     wordField.setAttribute('aria-invalid', 'true');
     setWordFeedback(result.reason, 'error');
-    if (event.isTrusted) focusWordField($('submitWordBtn'));
+    if (initiator) focusWordField(initiator);
     return;
   }
 
   submitted = true;
+  pendingRoundWordFocus = null;
   sfxSubmit();
   setWordEntryEnabled(false);
   setWordFeedback('Word sent. Waiting for the round to end.', 'success');
+  updateScoreHint();
 
   if (!comfortPrefs.motionOff) {
     $('tile1').classList.add('glow-burst');
@@ -1921,14 +1939,41 @@ function handleWordSubmit(event) {
   });
 }
 
-function focusWordField(initiator) {
-  if (!isWordInputOpen() || document.hidden || wordField.disabled) return;
+function canMoveFocusToWord(initiator) {
   const active = document.activeElement;
-  if (active === wordField) return;
-  // Do not move focus away from an explicit selection, dialog, or control.
-  if (active !== document.body && active !== document.documentElement && active !== initiator) return;
+  return !active || active === wordField || active === document.body ||
+    active === document.documentElement || active === initiator;
+}
+
+function focusWordField(initiator) {
+  if (!isWordInputOpen() || document.hidden || wordField.disabled ||
+      !canMoveFocusToWord(initiator) || document.activeElement === wordField) return;
   wordField.focus({ preventScroll: true });
 }
+
+function tryRoundWordFocus() {
+  const request = pendingRoundWordFocus;
+  if (!request) return;
+  if (request.matchId !== currentMatchId || request.round !== currentRound ||
+      submitted || document.hidden || pageHiding ||
+      !roundDeadline || (soloMode ? Date.now() : serverNow()) >= roundDeadline ||
+      !isGameScreenActive() || !canMoveFocusToWord(request.initiator) ||
+      (!soloMode && (!socket.connected || browserOffline))) {
+    pendingRoundWordFocus = null;
+    return;
+  }
+  // A genuine live start can precede the data/authority that enables entry.
+  // Leave the request for the next readiness update, not the resize handler.
+  if (!isWordInputOpen() || wordField.disabled) return;
+  pendingRoundWordFocus = null;
+  focusWordField(request.initiator);
+}
+
+document.addEventListener('focusin', () => {
+  if (pendingRoundWordFocus && !canMoveFocusToWord(pendingRoundWordFocus.initiator)) {
+    pendingRoundWordFocus = null;
+  }
+});
 
 wordField.addEventListener('focus', () => {
   if (!wordPrimeTimer && !isWordInputOpen()) setWordEntryEnabled(false);
@@ -1978,12 +2023,30 @@ wordField.addEventListener('keydown', (event) => {
     // Leave genuine composition keystrokes to the OS; suppress only a form
     // default action after composition or an Enter auto-repeat.
     if (!event.isComposing && event.keyCode !== 229) event.preventDefault();
+  } else if (event.key === 'Enter' && event.isTrusted) {
+    noteSubmitGesture(wordField);
   }
+});
+
+// requestSubmit() can dispatch a trusted SubmitEvent too. Only a real click or
+// Enter on the entry controls should use submit as an opportunity to focus.
+function noteSubmitGesture(control) {
+  const gesture = { control };
+  submitFocusGesture = gesture;
+  setTimeout(() => {
+    if (submitFocusGesture === gesture) submitFocusGesture = null;
+  }, 0);
+}
+
+$('submitWordBtn').addEventListener('click', (event) => {
+  if (event.isTrusted) noteSubmitGesture(event.currentTarget);
 });
 
 $('wordForm').addEventListener('submit', (event) => {
   event.preventDefault();
-  handleWordSubmit(event);
+  const initiator = submitFocusGesture?.control;
+  submitFocusGesture = null;
+  handleWordSubmit(initiator);
 });
 
 // VisualViewport accounts for the keyboard and Safari's panning offset. Near
@@ -2001,7 +2064,10 @@ if (visualView) {
       if (usable && Number.isFinite(value)) rootStyle.setProperty(`--phase-view-${key}`, `${value}px`);
       else rootStyle.removeProperty(`--phase-view-${key}`);
     }
-    $('gameScreen').classList.toggle('short-viewport', usable && height < 410);
+    // A tall phone may still have more than 410px above its keyboard. A
+    // sizeable visual/layout delta catches that case without relying on focus.
+    $('gameScreen').classList.toggle('short-viewport',
+      usable && (height < 410 || window.innerHeight - height > 125));
   };
   const queueViewport = () => {
     if (!viewportFrame) viewportFrame = requestAnimationFrame(updateViewport);
@@ -2014,29 +2080,6 @@ if (visualView) {
   const fitShortView = () => $('gameScreen').classList.toggle('short-viewport', window.innerHeight < 410);
   fitShortView();
   window.addEventListener('resize', fitShortView);
-}
-
-// Keep the newest submission chip visible in the one-row status strip without
-// changing the strip's height. The fade only
-// appears when the strip actually overflows, so a partly-scrolled chip reads as
-// scrollable rather than clipped.
-const submissionsEl = $('submissionsStatus');
-function updateSubmissionOverflow() {
-  if (!submissionsEl) return;
-  submissionsEl.classList.toggle(
-    'is-scrollable',
-    submissionsEl.scrollWidth > submissionsEl.clientWidth + 1
-  );
-}
-if (submissionsEl && window.MutationObserver) {
-  new MutationObserver(() => {
-    requestAnimationFrame(() => {
-      submissionsEl.scrollLeft = submissionsEl.scrollWidth;
-      updateSubmissionOverflow();
-    });
-  }).observe(submissionsEl, { childList: true });
-  window.addEventListener('resize', updateSubmissionOverflow);
-  updateSubmissionOverflow();
 }
 
 // === End screen buttons ===
@@ -2074,9 +2117,9 @@ function updateModalScope() {
   return topModal;
 }
 
-function showModal(id, initialSelector) {
+function showModal(id, initialSelector, opener = document.activeElement) {
   const modal = $(id);
-  if (!modal.classList.contains('active')) modalOpeners.set(modal, document.activeElement);
+  if (!modal.classList.contains('active')) modalOpeners.set(modal, opener);
   endWordPriming();
   modal.classList.add('active');
   if (updateModalScope() === modal) {
@@ -2084,7 +2127,7 @@ function showModal(id, initialSelector) {
   }
 }
 
-function hideModal(id) {
+function hideModal(id, restoreFocus = true) {
   const modal = $(id);
   if (!modal.classList.contains('active')) return;
   modal.classList.remove('active');
@@ -2093,7 +2136,7 @@ function hideModal(id) {
   const topModal = updateModalScope();
   // Closing a modal never reopens a phone keyboard or moves focus to a
   // control that belonged to a previous phase.
-  if (opener instanceof HTMLElement && opener.matches('button:not(:disabled), a[href]') &&
+  if (restoreFocus && opener instanceof HTMLElement && opener.matches('button:not(:disabled), a[href]') &&
       opener.getClientRects().length && (!topModal || topModal.contains(opener))) {
     opener.focus({ preventScroll: true });
   } else if (topModal) {
@@ -2135,38 +2178,92 @@ $('profileModal').addEventListener('click', (e) => {
 });
 
 // === Tutorial (How to Play) modal ===
+const tutorialModalEl = $('tutorialModal');
+const tutorialSteps = [...tutorialModalEl.querySelectorAll('[data-tutorial-step]')];
+const tutorialDots = [...tutorialModalEl.querySelectorAll('[data-tutorial-dot]')];
+let tutorialStep = 1;
+
+function renderTutorialStep(step, { animate = false } = {}) {
+  const stage = $('tutorialSteps');
+  if (animate && step !== tutorialStep) {
+    stage.dataset.direction = step < tutorialStep ? 'back' : 'forward';
+  } else {
+    delete stage.dataset.direction;
+  }
+  tutorialStep = step;
+  for (const panel of tutorialSteps) {
+    if (Number(panel.dataset.tutorialStep) === step) panel.removeAttribute('aria-hidden');
+    else panel.setAttribute('aria-hidden', 'true');
+  }
+  for (const dot of tutorialDots) {
+    if (Number(dot.dataset.tutorialDot) === step) dot.setAttribute('aria-current', 'step');
+    else dot.removeAttribute('aria-current');
+  }
+  const finalStep = step === tutorialSteps.length;
+  $('tutorialBack').disabled = step === 1;
+  $('tutorialNext').hidden = finalStep;
+  $('tutorialGotItBtn').hidden = !finalStep;
+  $('tutorialStatus').textContent = tutorialDots[step - 1].getAttribute('aria-label');
+  stage.scrollTop = 0;
+}
+
+function goToTutorialStep(step) {
+  if (step < 1 || step > tutorialSteps.length || step === tutorialStep) return;
+  const focused = document.activeElement;
+  renderTutorialStep(step, { animate: true });
+  // Keep focus on a dot or usable action. Replace it only if that action disappeared.
+  if (focused === $('tutorialNext') && focused.hidden) {
+    $('tutorialGotItBtn').focus({ preventScroll: true });
+  } else if (focused === $('tutorialBack') && focused.disabled) {
+    $('tutorialNext').focus({ preventScroll: true });
+  }
+}
+
 function openTutorialModal() {
-  showModal('tutorialModal', '#tutorialClose');
+  renderTutorialStep(1);
+  tutorialModalEl.querySelector('.tutorial-modal-content').scrollTop = 0;
+  showModal('tutorialModal', '#tutorialClose', $('howToPlayBtn'));
   sfxReady();
 }
 
-function closeTutorialModal() {
-  hideModal('tutorialModal');
+function closeTutorialModal(restoreFocus = true) {
+  hideModal('tutorialModal', restoreFocus);
+  renderTutorialStep(1);
 }
 
 $('howToPlayBtn').addEventListener('click', openTutorialModal);
-const tutorialCloseBtn = $('tutorialClose');
-if (tutorialCloseBtn) tutorialCloseBtn.addEventListener('click', closeTutorialModal);
-
-const tutorialGotItBtn = $('tutorialGotItBtn');
-if (tutorialGotItBtn) tutorialGotItBtn.addEventListener('click', closeTutorialModal);
-
-const tutorialCard = document.querySelector('.tutorial-modal-content');
-if (tutorialCard) {
-  tutorialCard.addEventListener('click', (e) => e.stopPropagation());
+$('tutorialClose').addEventListener('click', () => closeTutorialModal());
+$('tutorialGotItBtn').addEventListener('click', () => closeTutorialModal());
+$('tutorialBack').addEventListener('click', () => goToTutorialStep(tutorialStep - 1));
+$('tutorialNext').addEventListener('click', () => goToTutorialStep(tutorialStep + 1));
+for (const dot of tutorialDots) {
+  dot.addEventListener('click', () => goToTutorialStep(Number(dot.dataset.tutorialDot)));
 }
 
-const tutorialModalEl = $('tutorialModal');
-if (tutorialModalEl) {
-  tutorialModalEl.addEventListener('click', (e) => {
-    if (e.target === tutorialModalEl) closeTutorialModal();
-  });
-}
+tutorialModalEl.addEventListener('click', (e) => {
+  if (e.target === tutorialModalEl) closeTutorialModal();
+});
 
 document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' && e.key !== 'Tab') return;
+  const modal = document.querySelector('.modal-overlay.active:not([inert])');
+  if (modal === tutorialModalEl) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeTutorialModal();
+    } else {
+      const controls = [...modal.querySelectorAll('button:not([hidden]):not(:disabled), #tutorialSteps')];
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const active = document.activeElement;
+      if (!controls.includes(active) || (e.shiftKey ? active === first : active === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+    return;
+  }
   if (e.key === 'Escape') {
-    const modal = document.querySelector('.modal-overlay.active:not([inert])');
-    if (modal?.id === 'tutorialModal') closeTutorialModal();
     if (modal?.id === 'profileModal') closeProfileModal();
     if (modal?.id === 'challengeModal') {
       if (pendingChallenge && pendingChallenge.mode === 'receive') {
@@ -2223,10 +2320,20 @@ $('saveProfileBtn').addEventListener('click', () => {
   closeProfileModal();
 });
 
-// === Always-visible score hint ===
+// === Live scoreboard ===
 // The visible rows are keyed by stable player id and updated in place. That
 // keeps the polite live region from re-announcing the whole roster whenever one
 // score changes; ordering is score-descending with roster order as tie-break.
+function gamePlayerStatus(sent, connected) {
+  if (connected === false) return sent ? 'Submitted · Offline' : 'Offline';
+  return sent ? 'Submitted' : 'Waiting';
+}
+
+function setGameScoreText(el, value) {
+  const text = String(value);
+  if (el.textContent !== text) el.textContent = text;
+}
+
 function updateScoreHint() {
   const container = $('scoreHint');
   const peerScores = $('scoreHintPeers');
@@ -2234,10 +2341,20 @@ function updateScoreHint() {
   if (!container) return;
 
   const myScore = soloMode ? soloScore : roundScores.me;
-  if (me) me.textContent = myScore;
+  setGameScoreText(me, myScore);
 
   const meRow = $('scoreHintMeRow');
-  if (meRow) meRow.setAttribute('aria-label', `You: ${formatPoints(myScore)}`);
+  const myPlayer = players.find(player => player.id === myPlayerId);
+  const myStatus = gamePlayerStatus(submitted, !browserOffline && socket.connected && authoritativeReady);
+  const myLabel = `You: ${formatPoints(myScore)}`;
+  if (meRow.getAttribute('aria-label') !== myLabel) meRow.setAttribute('aria-label', myLabel);
+  meRow.dataset.status = soloMode ? '' : myStatus;
+  if (myPlayer && !soloMode) meRow.dataset.pid = myPlayer.id;
+  else delete meRow.dataset.pid;
+  setGameScoreText($('gameScoreMyName'), soloMode ? '' : (myPlayer?.name || ''));
+  setGameScoreText($('gameScoreMyStatus'), soloMode ? '' : myStatus);
+  const sent = players.filter(player => player.id === myPlayerId ? submitted : player.submitted).length;
+  setGameScoreText($('submissionsStatus'), soloMode || !players.length ? '' : `${sent} / ${players.length} sent`);
 
   const bestRow = $('scoreHintBestRow');
   const bestEl = $('scoreHintBest');
@@ -2262,6 +2379,7 @@ function updateScoreHint() {
       id: player.id,
       name: player.name || 'Player',
       score: Number(player.score) || 0,
+      status: gamePlayerStatus(player.submitted, player.connected !== false && !disconnectPlayers.has(player.id)),
       index
     }))
     .filter(player => player.id !== myPlayerId)
@@ -2289,22 +2407,20 @@ function updateScoreHint() {
       el.dataset.pid = player.id;
       const nameEl = document.createElement('span');
       nameEl.className = 'score-hint-opp-name';
-      nameEl.setAttribute('aria-hidden', 'true');
+      const statusEl = document.createElement('span');
+      statusEl.className = 'game-score-status';
       const scoreEl = document.createElement('span');
       scoreEl.className = 'score-hint-opp-score';
-      scoreEl.setAttribute('aria-hidden', 'true');
-      el.appendChild(nameEl);
-      el.appendChild(scoreEl);
+      el.append(nameEl, statusEl, scoreEl);
     }
-    const nameEl = el.querySelector('.score-hint-opp-name');
-    const scoreEl = el.querySelector('.score-hint-opp-score');
-    if (nameEl && nameEl.textContent !== player.name) nameEl.textContent = player.name;
-    if (scoreEl && scoreEl.textContent !== String(player.score)) scoreEl.textContent = player.score;
+    setGameScoreText(el.querySelector('.score-hint-opp-name'), player.name);
+    setGameScoreText(el.querySelector('.game-score-status'), player.status);
+    setGameScoreText(el.querySelector('.score-hint-opp-score'), player.score);
     el.dataset.name = player.name;
     el.dataset.score = String(player.score);
-    const label = `${player.name}: ${formatPoints(player.score)}`;
+    el.dataset.status = player.status;
+    const label = `${player.name}: ${formatPoints(player.score)}, ${player.status}`;
     if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
-    if (el.title !== label) el.title = label;
     nodes.set(player.id, el);
   }
 
@@ -2393,7 +2509,7 @@ function startSoloRun(event) {
   if (returnButton) returnButton.textContent = 'MAIN MENU';
 
   renderSoloBestBadges();
-  startSoloRound(event?.currentTarget);
+  startSoloRound(event?.isTrusted ? event.currentTarget : null);
 }
 
 function startSoloRound(initiator) {
@@ -2448,6 +2564,7 @@ function endSoloRound() {
   const isValid = !!(submission && submission.isValid);
   const bonus = isValid && submission.timeTaken <= (SOLO_BONUS_WINDOW_MS / 1000) ? 1 : 0;
   const points = isValid ? 1 + bonus : 0;
+  const priorScore = soloScore;
   soloScore += points;
   roundScores = { me: soloScore, opp: 0 };
 
@@ -2460,6 +2577,7 @@ function endSoloRound() {
     timeTaken: isValid ? submission.timeTaken : null,
     points,
     bonus,
+    priorScore,
     totalScore: soloScore
   };
   soloSubmission = null;
@@ -2468,6 +2586,7 @@ function endSoloRound() {
     results: [result],
     pair,
     round: soloRound,
+    matchId: soloMatchId,
     totalRounds: SOLO_TOTAL_ROUNDS,
     examples: getSoloExamples(pair)
   }, { solo: true });
@@ -2616,6 +2735,7 @@ socket.on('error', (data) => {
     submitted = false;
     setWordEntryEnabled(isWordInputOpen());
     setWordFeedback(data.message || 'Word not in selected categories', 'error');
+    updateScoreHint();
     return;
   }
 
@@ -2769,10 +2889,25 @@ function applyRoundStart(data, options = {}) {
   const previousWord = currentWord;
   const previousRound = currentRound;
   const previousMatchId = currentMatchId;
-  const previousSubmitted = submitted;
-  const activeAtStart = document.activeElement;
-  const settingsFocused = activeAtStart instanceof Element &&
-    !!activeAtStart.closest('input:not(#wordInput), select, textarea, .modal-overlay, #categoryToggles');
+  const sameMatch = !options.solo && data.matchId != null && previousMatchId != null &&
+    String(previousMatchId) === String(data.matchId);
+  const sameRound = sameMatch && previousRound === data.round;
+  // A lobby reset or a snapshot can replace a match. A delayed round event
+  // cannot overwrite a newer match's draft, accepted word or recap.
+  if (!restore && !options.solo && previousMatchId != null &&
+      (!sameMatch || data.round <= previousRound)) return;
+  const readyInitiator = !restore && readyForWordFocusRoom && readyForWordFocusRoom === myRoomCode
+    ? $('readyUpLobbyBtn') : null;
+  const initiator = options.initiator || readyInitiator;
+  // Snapshot before showScreen: a transition can close the tutorial or hide a
+  // focused settings control, making the body look like an available target.
+  const modalWasOpen = !!document.querySelector('.modal-overlay.active');
+  const couldMoveFocusBeforeTransition = !modalWasOpen && canMoveFocusToWord(initiator);
+  const wantsRoundFocus = !restore && !sameRound && !document.hidden && couldMoveFocusBeforeTransition;
+  readyForWordFocusRoom = null;
+  // A restore cannot create a focus request. It can only fulfill one created
+  // by the still-live start of this exact same round before authority arrived.
+  if (!sameRound) pendingRoundWordFocus = null;
 
   stopPhaseTimers();
   currentRound = data.round;
@@ -2810,50 +2945,48 @@ function applyRoundStart(data, options = {}) {
   if (pairAnnounce) pairAnnounce.textContent = `Start letter ${data.startLetter}, end letter ${data.endLetter}`;
 
   resetWordEntry();
-  $('submissionsStatus').innerHTML = '';
 
   if (restore) {
-    renderSubmissionChipsFromRoster();
     if (ownSubmission && typeof ownSubmission === 'object') {
       submitted = true;
       currentWord = cleanWord(String(ownSubmission.word || '')).slice(0, WORD_MAX_LENGTH);
-      wordField.value = currentWord;
       setWordFeedback('Word sent. Waiting for the round to end.', 'success');
     } else {
       const me = players.find(p => p.id === myPlayerId);
       if (me && me.submitted) {
         submitted = true;
+        if (sameRound) currentWord = previousWord;
         setWordFeedback('Word sent. Waiting for the round to end.', 'success');
       }
     }
     syncScoresFromRoster();
+  } else if (!options.solo) {
+    for (const player of players) player.submitted = false;
   }
 
-  const sameActiveRound = restore &&
-    !previousSubmitted &&
-    !!previousWord &&
-    data.matchId !== undefined &&
-    data.matchId !== null &&
-    previousMatchId !== null &&
-    previousMatchId !== undefined &&
-    String(previousMatchId) === String(data.matchId) &&
-    previousRound === data.round;
-  if (sameActiveRound && !submitted && !ownSubmission && serverNow() < roundDeadline) {
+  // If the transport dropped an in-flight submission the server can reopen
+  // entry, but keep the same-round draft so the player can retry it deliberately.
+  if (sameRound && !ownSubmission) {
     currentWord = previousWord.slice(0, WORD_MAX_LENGTH);
-    wordField.value = currentWord;
-    setWordFeedback(WORD_DEFAULT_FEEDBACK);
   }
+  wordField.value = currentWord;
   updateScoreHint();
 
   showScreen('gameScreen', true);
   endWordPriming(true);
-  $('gameScreen').scrollTop = 0;
+  if (!sameRound) $('gameScreen').scrollTop = 0;
+  if (wantsRoundFocus) pendingRoundWordFocus = { matchId: currentMatchId, round: currentRound, initiator };
   refreshInputAvailability();
+  if (wantsRoundFocus && pendingRoundWordFocus) {
+    const request = pendingRoundWordFocus;
+    requestAnimationFrame(() => {
+      if (pendingRoundWordFocus === request) tryRoundWordFocus();
+    });
+  }
   if (restore) {
     announce(`Reconnected. Round ${data.round} of ${totalRounds}. Type a word starting with ${data.startLetter} ending with ${data.endLetter}.`);
   } else {
     sfxRoundStart();
-    if (!settingsFocused || activeAtStart === options.initiator) focusWordField(options.initiator);
     announce(`Round ${data.round} of ${totalRounds}. Type a word starting with ${data.startLetter} ending with ${data.endLetter}. ${roundSeconds} seconds.`);
   }
 
@@ -2866,27 +2999,32 @@ socket.on('roundStart', (data) => {
 
 socket.on('playerSubmitted', (data) => {
   if (!data || soloMode) return;
-  if (data.playerId === myPlayerId) return;
   const rosterPlayer = players.find(player => player.id === data.playerId);
-  if (rosterPlayer) rosterPlayer.submitted = true;
-  const container = $('submissionsStatus');
-  if (!container) return;
-  if (container.querySelector(`[data-pid="${data.playerId}"]`)) return;
-  const el = document.createElement('div');
-  el.className = 'submission-item';
-  el.dataset.pid = data.playerId;
-  el.setAttribute('aria-label', `${data.playerName} submitted`);
-  el.textContent = data.playerName;
-  container.appendChild(el);
-  // Update opponent-side score for the hint (server authoritative on totals in roundEnd)
-  announceAlert(`${data.playerName} submitted a word`);
+  if (!rosterPlayer || rosterPlayer.submitted) return;
+  rosterPlayer.submitted = true;
+  updateScoreHint();
 });
 
 let resultClock = null;
 let resultAlternatives = null;
 let pendingResultAlternatives = null;
+let recapMotion = null;
+let lastRecapKey = null;
+
+function finishRecapMotion() {
+  if (!recapMotion) return;
+  cancelAnimationFrame(recapMotion.frame);
+  for (const movement of recapMotion.movements) movement.cancel();
+  for (const { element, finalText } of recapMotion.tallies) element.textContent = finalText;
+  recapMotion = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) finishRecapMotion();
+});
 
 function clearResultTimers() {
+  finishRecapMotion();
   clearInterval(resultClock);
   clearInterval(resultAlternatives);
   resultClock = resultAlternatives = null;
@@ -2926,31 +3064,103 @@ function resultWord(result) {
   return word && word !== '(no submission)' ? word.replace(/^\((.*)\)$/, '$1') : '';
 }
 
+// `points` already includes the speed bonus. Use length (including hyphens)
+// for the longest-word marker, and never use `bonus` to reconstruct a score.
+function recapScore(entry) {
+  const score = Math.max(0, Number(entry.totalScore) || 0);
+  const points = Math.max(0, Number(entry.points) || 0);
+  const priorScore = Number.isFinite(entry.priorScore)
+    ? Math.max(0, Math.min(score, entry.priorScore))
+    : Math.max(0, score - points);
+  return { ...entry, points, score, priorScore };
+}
+
+function recapTally(score, withUnits = false) {
+  return `<span class="sr-only">Total ${formatPoints(score)}</span><span class="result-tally" aria-hidden="true">${withUnits ? formatPoints(score, true) : score}</span>`;
+}
+
 function renderResultStandings(ranked, meId) {
-  const maxScore = ranked[0]?.score || 1;
-  const label = entry => {
-    const name = escapeHtml(entry.name || (entry.playerId === meId ? 'You' : 'Player'));
-    return name + (entry.playerId === meId && !soloMode ? ' <span class="podium-you">(you)</span>' : '');
-  };
-  const place = entry => `<span class="standing-place"><span class="sr-only">${entry.tied ? 'Tied for rank ' : 'Rank '}</span>${entry.rank}<span aria-hidden="true">${entry.tied ? '=' : ''}</span></span>`;
-  $('resultPodium').innerHTML = ranked.slice(0, 3).map(entry => `
-    <li class="podium-entry${entry.playerId === meId ? ' is-you' : ''}" data-rank="${entry.rank}">
-      <div class="podium-line">${place(entry)} <strong class="podium-name">${label(entry)}</strong><span class="podium-score">${formatPoints(entry.score, true)}</span></div>
-      <div class="podium-track" aria-hidden="true"><span style="--bar-share:${(entry.score / maxScore) * 100}%"></span></div>
-    </li>
-  `).join('');
-  const cutoffTie = ranked.length > 3 && ranked[2].rank === ranked[3].rank;
-  const note = $('podiumTieNote');
-  note.hidden = !cutoffTie;
-  note.textContent = cutoffTie ? `More players share rank ${ranked[2].rank}. See full standings.` : '';
+  const longest = Math.max(0, ...ranked.map(entry => entry.isValid ? resultWord(entry).length : 0));
+  $('longestWordLegend').hidden = longest === 0;
   $('resultScores').innerHTML = ranked.map(entry => {
+    const isYou = entry.playerId === meId;
     const word = resultWord(entry);
-    const detail = word ? `${escapeHtml(word)}${entry.isValid ? '' : ' · Invalid'}` : 'No answer';
-    return `<li class="standing-row${entry.playerId === meId ? ' is-you' : ''}" data-rank="${entry.rank}">
-      ${place(entry)}<span class="standing-name">${label(entry)}</span><strong>${formatPoints(entry.score, true)}</strong>
-      <span class="standing-detail">${detail}</span><span class="sr-only">Gained ${formatPoints(entry.points)} this round.</span>
+    const highlight = entry.isValid && longest > 0 && word.length === longest;
+    const name = escapeHtml(entry.name || (isYou ? 'You' : 'Player'));
+    const mark = highlight ? '<span class="standing-diamond" aria-hidden="true">◆</span><span class="sr-only">Longest valid word: </span>' : '';
+    const rankLabel = `${entry.tied ? 'Tied for rank' : 'Rank'} ${entry.rank}`;
+    const detail = word
+      ? `${mark}<span class="standing-word">${escapeHtml(word)}</span>${entry.isValid ? '' : ' <span class="standing-status">Invalid</span>'}`
+      : '<span class="standing-status">No answer</span>';
+    return `<li class="standing-row${isYou ? ' is-you' : ''}" data-player-id="${escapeAttr(entry.playerId)}" data-rank="${entry.rank}"${highlight ? ' data-longest="true"' : ''}>
+      <span class="standing-place"><span class="sr-only">${rankLabel}</span><span aria-hidden="true">${entry.rank}${entry.tied ? '=' : ''}</span></span>
+      <span class="standing-name">${name}${isYou ? ' <span class="standing-you">(you)</span>' : ''}</span>
+      <span class="standing-detail">${detail}</span>
+      <span class="standing-gain"><span class="sr-only">Gained ${formatPoints(entry.points)} this round${entry.bonus ? ', including a speed bonus' : ''}.</span><span aria-hidden="true">+${entry.points}</span></span>
+      <strong class="standing-total">${recapTally(entry.score)}</strong>
     </li>`;
   }).join('');
+}
+
+function animateRoundRecap(entries, standings, deadline, now) {
+  // Motion is ornamental: final rows, ranks, totals and the live announcement
+  // are already in the DOM. Only the paint position and aria-hidden tally move.
+  if (comfortPrefs.motionOff || document.hidden || deadline - now() < 650) return;
+  const rows = new Map(Array.from($('resultScores').children, row => [row.dataset.playerId, row]));
+  const soloTally = soloMode ? $('resultCards').querySelector('.result-tally') : null;
+  const changed = entries.filter(entry => entry.priorScore < entry.score);
+  const tallies = changed.flatMap(entry => {
+    const element = soloTally || rows.get(String(entry.playerId))?.querySelector('.result-tally');
+    if (!element) return [];
+    const print = soloTally ? value => formatPoints(value, true) : String;
+    return [{ element, print, finalText: print(entry.score), from: entry.priorScore, to: entry.score }];
+  });
+  const movements = [];
+  // Sort the prior totals from the same stable seat order as the final totals.
+  // Project each keyed row into its old slot using its *actual* measured height
+  // so long words/names don't break the transition or require DOM reordering.
+  const prior = rankByScore(entries.map(entry => ({ ...entry, score: entry.priorScore })));
+  if (rows.size > 1 && prior.some((entry, i) => entry.playerId !== standings[i].playerId)) {
+    const bounds = new Map(Array.from(rows, ([id, row]) => [id, row.getBoundingClientRect()]));
+    const finalBounds = Array.from(bounds.values());
+    const gap = finalBounds[1].top - finalBounds[0].bottom;
+    let oldTop = finalBounds[0].top;
+    for (const entry of prior) {
+      const id = String(entry.playerId);
+      const row = rows.get(id);
+      const rect = bounds.get(id);
+      const offset = oldTop - rect.top;
+      if (Math.abs(offset) > 0.5 && typeof row.animate === 'function') {
+        movements.push(row.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }],
+          { duration: 490, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
+      }
+      oldTop += rect.height + gap;
+    }
+  }
+  if (!tallies.length && !movements.length) return;
+  for (const tally of tallies) tally.element.textContent = tally.print(tally.from);
+  const motion = { tallies, movements, frame: null };
+  recapMotion = motion;
+  const start = performance.now();
+  const draw = timestamp => {
+    if (recapMotion !== motion) return;
+    if (comfortPrefs.motionOff || document.hidden || now() >= deadline ||
+        (!soloMode && (!authoritativeReady || !socket.connected))) {
+      finishRecapMotion();
+      return;
+    }
+    const progress = Math.max(0, (timestamp - start) / 540);
+    if (progress >= 1) {
+      finishRecapMotion();
+      return;
+    }
+    const eased = 1 - (1 - progress) ** 2;
+    for (const tally of tallies) {
+      tally.element.textContent = tally.print(tally.from + Math.floor((tally.to - tally.from) * eased));
+    }
+    motion.frame = requestAnimationFrame(draw);
+  };
+  motion.frame = requestAnimationFrame(draw);
 }
 
 function renderRoundAlternatives(data, deadline, now) {
@@ -3000,6 +3210,13 @@ function applyRoundEnd(data, options = {}) {
   if (soloMode && !options.solo) return; // server rounds never interrupt solo
   const restore = !!options.restore;
   const meId = soloMode ? SOLO_PLAYER_ID : myPlayerId;
+  const key = JSON.stringify([data.matchId, data.round]);
+  if (!restore && (!data.matchId || data.matchId !== currentMatchId || data.round !== currentRound ||
+      lastRecapKey === key || !$('gameScreen').classList.contains('active') ||
+      (!soloMode && (!myRoomCode || !authoritativeReady)))) return;
+  lastRecapKey = key;
+  // A paused snapshot may be the first event on a freshly loaded page.
+  if (restore && data.matchId) currentMatchId = data.matchId;
   stopPhaseTimers();
   roundDeadline = null;
   currentRound = data.round || currentRound;
@@ -3013,12 +3230,10 @@ function applyRoundEnd(data, options = {}) {
 
   $('resultRound').textContent = data.round;
 
-  const standings = rankByScore(data.results.map(result => ({ ...result, score: result.totalScore })));
-  const disclosure = $('resultStandings');
-  disclosure.open = false;
-  disclosure.hidden = soloMode;
-  $('podiumSection').hidden = soloMode;
-  $('standingsCount').textContent = `${standings.length} ${standings.length === 1 ? 'player' : 'players'}`;
+  const entries = data.results.map(recapScore);
+  const standings = rankByScore(entries);
+  $('resultStandings').hidden = soloMode;
+  $('resultCards').hidden = !soloMode;
   const meResult = standings.find(r => r.playerId === meId);
   if (meResult) roundScores.me = meResult.totalScore;
   const oppTotal = data.results
@@ -3043,15 +3258,16 @@ function applyRoundEnd(data, options = {}) {
   const outcome = meResult && meResult.isValid
     ? `${formatPoints(meResult.points)} earned${meResult.bonus ? ' · includes speed bonus' : ''}`
     : ownWord ? 'Invalid word · 0 points' : 'No word submitted';
-  $('resultCards').innerHTML = meResult ? `
+  $('resultCards').innerHTML = !soloMode ? '' : meResult ? `
     <div class="own-outcome">
       <span class="section-kicker">Your round</span>
       ${ownWord ? `<strong class="own-word">${escapeHtml(ownWord)}</strong>` : ''}
       <p>${outcome}</p>
     </div>
-    <div class="own-total"><strong>${formatPoints(meResult.score, true)}</strong><span>${soloMode ? 'Total score' : `${rankLabel} of ${standings.length}`}</span></div>
+    <div class="own-total"><strong>${recapTally(meResult.score, true)}</strong><span aria-hidden="true">Total score</span></div>
   ` : '<p>No result available for you this round.</p>';
-  renderResultStandings(standings, meId);
+  if (soloMode) $('resultScores').replaceChildren();
+  else renderResultStandings(standings, meId);
 
   const now = soloMode ? Date.now : serverNow;
   const pauseDeadline = Number(options.pauseDeadline ?? data.pauseDeadline);
@@ -3076,6 +3292,7 @@ function applyRoundEnd(data, options = {}) {
   }
   showScreen('resultScreen', restore);
   $('resultScreen').scrollTop = 0;
+  if (!restore && (soloMode || pauseDeadline > 0)) animateRoundRecap(entries, standings, deadline, now);
   if (deadline > now()) resultClock = setInterval(updateResultClock, 100);
   updateResultClock();
   renderDisconnectBanner();
@@ -3282,7 +3499,6 @@ socket.on('gameReset', (data) => {
   hideDisconnectBanners();
   if ($('resultCards')) $('resultCards').innerHTML = '';
   if ($('resultScores')) $('resultScores').innerHTML = '';
-  if ($('resultPodium')) $('resultPodium').innerHTML = '';
   if ($('examplesContainer')) $('examplesContainer').innerHTML = '';
   if ($('finalRankings')) $('finalRankings').innerHTML = '';
   if ($('winnerDisplay')) {

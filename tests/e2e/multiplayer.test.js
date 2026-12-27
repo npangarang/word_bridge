@@ -355,7 +355,7 @@ async function readClient(page) {
         text: button.textContent
       };
     })(),
-    resultText: document.getElementById('resultCards').textContent,
+    resultText: document.querySelector('#resultScores .standing-row.is-you')?.textContent || '',
     inputLocked: document.getElementById('wordInput').disabled || document.getElementById('wordInput').readOnly,
     scoreboard: {
       you: document.getElementById('scoreHintYou')?.textContent || '',

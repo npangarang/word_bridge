@@ -240,7 +240,7 @@ async function run() {
     paused.state = 'paused';
     paused.categories = { noun_adj_verb: true, countries: false, us_states: false, us_cities: false };
     paused.pauseDeadline = Date.now() + 30000;
-    paused.lastRoundEnd = { round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 30,
+    paused.lastRoundEnd = { round: 1, matchId: 'native-test', totalRounds: 10, pair: ['A', 'T'], pauseTime: 30,
       results: [], examples: ['adapt'] };
     await page.evaluate(state => {
       window.__socket.fire('nameConfirmed', { playerId: 'p1', name: 'Tester', resumeToken: 'native-token', resumed: true });
@@ -256,10 +256,8 @@ async function run() {
       excluded: validateClientWord('czechia', 'C', 'A').valid,
       enabled: validateClientWord('cabala', 'C', 'A').valid
     })), { excluded: false, enabled: true });
-    await page.evaluate(() => window.__socket.fire('roundEnd', {
-      round: 1, totalRounds: 10, pair: ['C', 'A'], pauseTime: 30,
-      results: [], examples: ['czechia']
-    }));
+    const excludedRestore = { ...paused, lastRoundEnd: { ...paused.lastRoundEnd, pair: ['C', 'A'], examples: ['czechia'] } };
+    await page.evaluate(state => window.__socket.fire('roomStateRestored', state), excludedRestore);
     assert.notEqual(await page.evaluate(() => document.querySelector('#exampleWord').textContent), 'czechia',
       'an example excluded by the room categories must not appear after category data loads');
     await page.evaluate(() => window.__socket.fire('roundStart', {
@@ -303,7 +301,8 @@ async function run() {
         }
       };
       window.__socket.fire('roundEnd', {
-        round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 30,
+        round: 1, matchId: 'native-test', totalRounds: 10, pair: ['A', 'T'], pauseTime: 30,
+        pauseDeadline: Date.now() + 30000,
         results: [], examples: ['adapt']
       });
     }, playing);
@@ -495,7 +494,7 @@ async function run() {
     await page.close();
 
     // Competition ranks remain equal on ties, including the current player
-    // outside the podium; the full roster remains available.
+    // outside first place; the full roster remains visible.
     for (const reduced of [false, true]) {
       page = await browser.newPage({ origin: server.origin, width: 320, height: 568,
         media: reduced ? { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] } : null,
@@ -511,58 +510,67 @@ async function run() {
         window.__socket.fire('roomStateRestored', state);
       }, state);
       await page.evaluate(() => window.__socket.fire('roundEnd', {
-        round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 10,
+        round: 1, matchId: 'native-test', totalRounds: 10, pair: ['A', 'T'], pauseTime: 10,
+        pauseDeadline: Date.now() + 10000,
         results: [
-          { playerId: 'p1', name: 'Tester', word: 'art', isValid: true, points: 1, totalScore: 1 },
-          { playerId: 'p2', name: 'Ada', word: 'ant', isValid: true, points: 1, totalScore: 5 },
-          { playerId: 'p3', name: 'Bea', word: 'act', isValid: true, points: 1, totalScore: 5 },
-          { playerId: 'p4', name: 'Cal', word: '', isValid: false, points: 0, totalScore: 3 }
+          { playerId: 'p1', name: 'Tester', word: 'art', isValid: true, points: 3, priorScore: 0, totalScore: 3 },
+          { playerId: 'p2', name: 'Ada', word: 'ant', isValid: true, points: 3, priorScore: 5, totalScore: 8 },
+          { playerId: 'p3', name: 'Bea', word: 'act', isValid: true, points: 3, priorScore: 5, totalScore: 8 },
+          { playerId: 'p4', name: 'Cal', word: '', isValid: false, points: 0, priorScore: 5, totalScore: 5 }
         ],
         examples: ['adapt', 'adult']
       }));
       await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'resultScreen');
-      const disclosure = await page.evaluate(() => {
-        const details = document.querySelector('#resultStandings');
-        return { exists: !!details, tag: details?.tagName, open: details?.open,
-          visible: !!details && !details.hidden && getComputedStyle(details).display !== 'none' };
-      });
-      assert.deepEqual(disclosure, { exists: true, tag: 'DETAILS', open: false, visible: true },
-        'multiplayer standings must start collapsed');
-      await page.focus('#resultStandings summary');
-      await page.press('Enter');
-      assert.equal(await page.evaluate(() => document.querySelector('#resultStandings').open), true,
-        'keyboard Enter must expand the standings');
+      await page._send('Page.bringToFront');
+      await page.waitForFunction(() => document.querySelector('#resultScores .standing-row.is-you .result-tally')?.textContent === '3');
+      assert.equal(await page.evaluate(() => {
+        const standings = document.querySelector('#resultStandings');
+        return !!standings && !standings.hidden && getComputedStyle(standings).display !== 'none';
+      }), true, 'multiplayer standings must be visible');
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('#resultScores .standing-row')]
-        .every(row => row.getClientRects().length > 0)), true, 'expanded standings must expose all rows');
+        .every(row => row.getClientRects().length > 0)), true, 'standings must expose all rows');
       const result = await page.evaluate(() => ({
-        podium: [...document.querySelectorAll('#resultPodium .podium-entry')].map(el => Number(el.dataset.rank)),
         standings: [...document.querySelectorAll('#resultScores .standing-row')].map(el => Number(el.dataset.rank)),
-        own: document.querySelector('#resultCards').textContent,
+        own: (() => {
+          const row = document.querySelector('#resultScores .standing-row.is-you');
+          const readVisible = selector => {
+            const el = row?.querySelector(selector);
+            return el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
+              ? el.textContent.trim() : null;
+          };
+          return { playerId: row?.dataset.playerId, name: readVisible('.standing-name'),
+            word: readVisible('.standing-word'), rank: readVisible('.standing-place [aria-hidden="true"]'),
+            earned: readVisible('.standing-gain [aria-hidden="true"]'),
+            total: readVisible('.result-tally'),
+            accessibleTotal: row?.querySelector('.standing-total .sr-only')?.textContent.trim() };
+        })(),
         live: document.querySelector('#exampleWord').closest('[aria-live]')?.getAttribute('aria-live') || null,
         carousel: !!resultAlternatives,
         example: document.querySelector('#exampleWord').textContent
       }));
-      assert.deepEqual(result.podium, [1, 1, 3]);
       assert.deepEqual(result.standings, [1, 1, 3, 4]);
-      assert.match(result.own, /rank 4/i);
+      assert.deepEqual(result.own, { playerId: 'p1', name: 'Tester (you)', word: 'art',
+        rank: '4', earned: '+3', total: '3', accessibleTotal: 'Total 3 points' },
+      'own row must visibly show the authoritative word, rank, earned points and final total');
       assert.ok(result.live === null || result.live === 'off');
       assert.equal(result.carousel, !reduced);
       if (!reduced) {
         await page.waitForFunction(first => document.querySelector('#exampleWord').textContent !== first, [result.example], 3000);
-        const alternatives = examples => page.evaluate(examples => {
-          window.__socket.fire('roundEnd', {
-            round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 10,
-            results: [{ playerId: 'p1', name: 'Tester', word: 'art', isValid: true, points: 1, totalScore: 1 }],
-            examples
-          });
+        const alternatives = (examples, categories = snapshot().categories) => page.evaluate(state => {
+          window.__socket.fire('roomStateRestored', state);
           return { word: document.querySelector('#exampleWord').textContent, running: !!resultAlternatives };
-        }, examples);
+        }, { ...snapshot(), state: 'paused', categories, pauseDeadline: Date.now() + 10000,
+          lastRoundEnd: { matchId: 'native-test', round: 1, totalRounds: 10, pair: ['A', 'T'], pauseTime: 10,
+            results: [{ playerId: 'p1', name: 'Tester', word: 'art', isValid: true, points: 3, totalScore: 3 }],
+            examples } });
         assert.deepEqual(await alternatives([]), { word: 'No other word to show', running: false });
         assert.deepEqual(await alternatives(['adapt']), { word: 'adapt', running: false });
         await page.evaluate(() => window.__socket.fire('categoriesUpdated', { categories: {
           noun_adj_verb: false, countries: false, us_states: false, us_cities: false
         } }));
-        assert.deepEqual(await alternatives(['adapt']), { word: 'No other word to show', running: false },
+        assert.deepEqual(await alternatives(['adapt'], {
+          noun_adj_verb: false, countries: false, us_states: false, us_cities: false
+        }), { word: 'No other word to show', running: false },
           'alternatives must obey the active category filter');
       }
       await page.evaluate(() => window.__socket.fire('roundStart', {
@@ -576,8 +584,88 @@ async function run() {
       assert.deepEqual(page.consoleErrors, []);
       await page.close();
     }
+    for (const mode of ['animated', 'reduced', 'interrupted']) {
+      page = await browser.newPage({ origin: server.origin, width: 390, height: 640,
+        media: mode === 'reduced' ? { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] } : null,
+        initScripts: [`localStorage.removeItem('wb_comfort_mode')`] });
+      await page.goto(server.origin + '/');
+      await page.waitForFunction(() => window.__socket && wordLookupReady && wordCategoriesReady);
+      const state = snapshot();
+      state.players = [
+        { id: 'p1', name: 'Tester', score: 1, ready: true, connected: true },
+        { id: 'p2', name: 'Ada', score: 10, ready: true, connected: true }
+      ];
+      await page.evaluate(state => {
+        window.__socket.fire('nameConfirmed', { playerId: 'p1', name: 'Tester', resumeToken: 'native-token', resumed: false });
+        window.__socket.fire('roomStateRestored', state);
+      }, state);
+      await page._send('Page.bringToFront');
+      const roundEnd = {
+        matchId: 'native-test', round: 1, totalRounds: 10, pair: ['A', 'T'],
+        pauseTime: 5, pauseDeadline: Date.now() + 5000, examples: ['adapt'],
+        results: [
+          { playerId: 'p1', name: 'Tester', word: 'acknowledgment', isValid: true,
+            points: 14, bonus: 0, priorScore: 1, totalScore: 15 },
+          { playerId: 'p2', name: 'Ada', word: 'art', isValid: true,
+            points: 3, bonus: 0, priorScore: 10, totalScore: 13 }
+        ]
+      };
+      const initial = await page.evaluate(data => {
+        window.__socket.fire('roundEnd', data);
+        const rows = [...document.querySelectorAll('#resultScores .standing-row')];
+        const row = rows[0];
+        return { order: rows.map(item => item.dataset.playerId), rank: row?.dataset.rank,
+          tally: Number(row?.querySelector('.result-tally')?.textContent),
+          movement: row?.getAnimations().length || 0,
+          accessible: row?.querySelector('.standing-total .sr-only')?.textContent };
+      }, roundEnd);
+      assert.deepEqual(initial.order, ['p1', 'p2'], 'final authoritative order is in the DOM immediately');
+      assert.equal(initial.rank, '1');
+      assert.match(initial.accessible, /15/);
+      if (mode === 'reduced') {
+        assert.equal(initial.tally, 15);
+        assert.equal(initial.movement, 0);
+      } else {
+        assert.equal(initial.tally, 1, 'count-up starts at the prior score');
+        assert.ok(initial.movement > 0, 'reordered row must have a movement animation');
+        const middle = await page.evaluate(async () => {
+          const row = document.querySelector('#resultScores [data-player-id="p1"]');
+          const start = performance.now();
+          while (performance.now() - start < 150) await new Promise(requestAnimationFrame);
+          return { tally: Number(row.querySelector('.result-tally').textContent),
+            transform: getComputedStyle(row).transform };
+        });
+        assert.ok(middle.tally > 1 && middle.tally < 15, `intermediate tally: ${middle.tally}`);
+        assert.notEqual(middle.transform, 'none', 'reordered row is visibly moving');
+        if (mode === 'interrupted') {
+          await page.setEmulatedMedia({ features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+        }
+      }
+      await page.waitForFunction(() => {
+        const row = document.querySelector('#resultScores [data-player-id="p1"]');
+        return row?.querySelector('.result-tally')?.textContent === '15' &&
+          !row.getAnimations().some(animation => animation.playState === 'running');
+      });
+      const replay = await page.evaluate(({ data, state }) => {
+        const row = document.querySelector('#resultScores [data-player-id="p1"]');
+        window.__socket.fire('roundEnd', data);
+        const duplicate = document.querySelector('#resultScores [data-player-id="p1"]');
+        const duplicateUnchanged = row === duplicate && duplicate.querySelector('.result-tally').textContent === '15';
+        window.__socket.fire('roomStateRestored', {
+          ...state, state: 'paused', pauseDeadline: data.pauseDeadline, lastRoundEnd: data
+        });
+        const restored = document.querySelector('#resultScores [data-player-id="p1"]');
+        return { duplicateUnchanged, tally: restored.querySelector('.result-tally').textContent,
+          running: restored.getAnimations().some(animation => animation.playState === 'running'),
+          order: [...document.querySelectorAll('#resultScores .standing-row')].map(item => item.dataset.playerId) };
+      }, { data: roundEnd, state });
+      assert.deepEqual(replay, { duplicateUnchanged: true, tally: '15', running: false, order: ['p1', 'p2'] },
+        'duplicate delivery and paused restore must not replay the result motion');
+      assert.deepEqual(page.pageErrors, []);
+      await page.close();
+    }
     page = null;
-    console.log('PASS visual viewport offsets, orientation, podium ties, carousel cleanup and reduced motion');
+    console.log('PASS viewport offsets, orientation, standings, score motion, and carousel cleanup');
   } finally {
     if (page) await page.close();
     if (soloServer) await soloServer.close();
