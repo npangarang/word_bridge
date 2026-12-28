@@ -2889,8 +2889,10 @@ function applyRoundStart(data, options = {}) {
   const previousWord = currentWord;
   const previousRound = currentRound;
   const previousMatchId = currentMatchId;
-  const sameMatch = !options.solo && data.matchId != null && previousMatchId != null &&
+  const sameMatchId = data.matchId != null && previousMatchId != null &&
     String(previousMatchId) === String(data.matchId);
+  // Solo sets currentRound before calling this renderer; draft restoration is multiplayer-only.
+  const sameMatch = !options.solo && sameMatchId;
   const sameRound = sameMatch && previousRound === data.round;
   // A lobby reset or a snapshot can replace a match. A delayed round event
   // cannot overwrite a newer match's draft, accepted word or recap.
@@ -2901,7 +2903,7 @@ function applyRoundStart(data, options = {}) {
   const recap = $('resultScreen');
   // Only the outgoing scroll anchor itself can hand off focus, not an
   // editable element or control the player is using.
-  const recapInitiator = sameMatch && recap.classList.contains('active') && document.activeElement === recap
+  const recapInitiator = sameMatchId && recap.classList.contains('active') && document.activeElement === recap
     ? recap : null;
   const initiator = options.initiator || readyInitiator || recapInitiator;
   // Snapshot before showScreen: a transition can close the tutorial or hide a

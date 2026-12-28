@@ -1621,6 +1621,68 @@ async function run() {
       }
     });
 
+    for (const owner of ['recap', 'profile settings']) {
+      await test(`solo automatic next round handles focus from ${owner}`, async () => {
+        const page = await openNamePage(browser, server.origin);
+        try {
+          await page.click('#soloBtn');
+          await page.waitForFunction(() => document.querySelector('#gameScreen.solo-mode.active') &&
+            currentRound === 1 && !document.getElementById('wordInput').disabled);
+          const matchId = await page.evaluate(() => currentMatchId);
+          const word = await soloWordForCurrentPair(page);
+          assert.ok(word, 'the actual solo pair must have a typeable answer');
+          await page.click('#wordInput');
+          for (const character of word) await page.press(character);
+          await page.press('Enter');
+          await page.waitForFunction(() => document.querySelector('#resultScreen.active #resultCards .own-word'));
+          assert.equal(await page.evaluate(() => document.querySelector('#resultCards .own-word').textContent), word);
+
+          if (owner === 'recap') {
+            assert.equal(await page.evaluate(() => {
+              window.__trustedSoloTab = false;
+              document.addEventListener('keydown', event => {
+                if (event.key === 'Tab' && event.isTrusted) window.__trustedSoloTab = true;
+              });
+              return !document.hidden && document.activeElement !== document.getElementById('resultScreen');
+            }), true, 'the visible recap must not already have focus');
+            for (let i = 0; i < 2; i++) {
+              await page.press('Tab');
+              if (await page.evaluate(() => document.activeElement.id === 'resultScreen')) break;
+            }
+            assert.equal(await page.evaluate(() => window.__trustedSoloTab &&
+              document.activeElement === document.getElementById('resultScreen') &&
+              currentRound === 1 && !document.hidden), true, 'trusted Tab must reach the real solo recap');
+          } else {
+            await page.evaluate(() => showModal('profileModal', '#profileNameInput'));
+            assert.equal(await page.evaluate(() => document.activeElement.id), 'profileNameInput');
+          }
+
+          // Advance by the production solo timer, not by sending another event.
+          await page.waitForFunction(() => document.querySelector('#gameScreen.solo-mode.active') && currentRound === 2);
+          assert.equal(await page.evaluate(() => currentMatchId), matchId);
+          assert.deepEqual(await readNextRoundFocus(page), {
+            screen: 'gameScreen', round: '2',
+            focus: owner === 'recap' ? 'wordInput' : 'profileNameInput',
+            ready: owner === 'recap'
+          }, `automatic solo advance must respect focus ownership from ${owner}`);
+          if (owner === 'recap') {
+            // No Tab, click or scripted focus after the automatic advance.
+            await page.press('a');
+            assert.equal(await wordValue(page), 'A');
+          } else {
+            await page.press('x');
+            assert.equal(await page.evaluate(() => document.getElementById('profileNameInput').value), 'x');
+            assert.equal(await wordValue(page), '');
+            await pressEscape(page);
+            const afterClose = await readNextRoundFocus(page);
+            assert.equal(afterClose.ready, true);
+            assert.notEqual(afterClose.focus, 'wordInput', 'closing settings must not replay skipped focus');
+          }
+          assert.deepEqual(page.pageErrors, []);
+        } finally { await page.close(); }
+      });
+    }
+
     await test('solo scores a fast valid word, shows BEST in the score slot, and emits no room events', async () => {
       const page = await openNamePage(browser, server.origin, {
         initScripts: [soloBestInit(42)]
