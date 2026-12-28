@@ -210,8 +210,111 @@ async function pressEscape(page) {
   await page._send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
 }
 
-async function resetRound(page, deadlineMs = 10000) {
-  await page.evaluate((deadline) => {
+async function pressScrollKey(page, key) {
+  const vk = { ArrowDown: 40, PageDown: 34 }[key];
+  const event = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+  await page._send('Input.dispatchKeyEvent', { ...event, type: 'keyDown' });
+  await page._send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+}
+
+async function showEightPlayerRecap(page, playerNames) {
+  await page.evaluate(({ names, matchId }) => {
+    window.__socket.fire('roundEnd', {
+      results: names.map((name, i) => ({
+        playerId: `p${i + 1}`, name, word: i === 0 ? 'adrift' : 'art', isValid: true,
+        timeTaken: i + 1, points: i === 0 ? 7 : 3, bonus: i === 0 ? 1 : 0,
+        priorScore: 0, totalScore: i === 0 ? 7 : 3
+      })),
+      pair: ['A', 'T'], matchId, round: 1, totalRounds: 10,
+      pauseTime: 5, pauseDeadline: Date.now() + 5000, examples: ['apricot']
+    });
+  }, { names: playerNames, matchId: UI_MATCH_ID });
+  await page.waitForFunction(() => document.querySelector('#resultScreen.active #resultScores')?.children.length === 8);
+}
+
+async function checkKeyboardScroll(page, screenId, lastRow, nameSelector, detailSelector, expected) {
+  const geometry = () => page.evaluate(({ id, last, name, detail }) => {
+    const panel = document.getElementById(id);
+    const row = panel.querySelector(last);
+    const rect = row.getBoundingClientRect();
+    const clip = panel.getBoundingClientRect();
+    const readable = selector => {
+      const element = row.querySelector(selector);
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
+    };
+    return {
+      focus: document.activeElement.id,
+      tabIndex: panel.getAttribute('tabindex'),
+      label: panel.getAttribute('aria-label') ??
+        document.getElementById(panel.getAttribute('aria-labelledby'))?.textContent.trim(),
+      role: panel.getAttribute('role'),
+      overflow: panel.scrollHeight - panel.clientHeight,
+      scroll: panel.scrollTop,
+      documentScroll: document.scrollingElement.scrollTop,
+      clipped: rect.bottom > Math.min(clip.bottom, innerHeight) + 1,
+      readable: rect.top >= clip.top && readable(name) && readable(detail),
+      text: [row.querySelector(name).textContent.trim(), row.querySelector(detail).textContent.trim()]
+    };
+  }, { id: screenId, last: lastRow, name: nameSelector, detail: detailSelector });
+
+  const initial = await geometry();
+  assert.notEqual(initial.focus, screenId, 'phase changes must not focus the scroll surface');
+  assert.ok(initial.overflow > 0 && initial.clipped && !initial.readable, JSON.stringify(initial));
+  await page.evaluate(() => {
+    window.__scrollKeys = [];
+    document.addEventListener('keydown', event => {
+      window.__scrollKeys.push({ key: event.key, trusted: event.isTrusted, target: event.target.id });
+    });
+  });
+  // After a disabled input loses focus, Tab can pass through the browser UI
+  // before coming back to the first page stop. Never focus or click the panel.
+  for (let i = 0; i < 2; i++) {
+    await page.press('Tab');
+    if ((await geometry()).focus === screenId) break;
+  }
+  const focused = await geometry();
+  // Chromium can supply a tab stop for some scroll boxes. Require the markup
+  // contract as well as native traversal so that behavior cannot hide a regression.
+  assert.equal(focused.tabIndex, '0', `${screenId} needs an explicit tab stop`);
+  assert.equal(focused.role, 'region');
+  assert.match(focused.label, expected.label);
+  assert.equal(focused.focus, screenId, 'trusted Tab must reach the scroll surface');
+  assert.equal(focused.scroll, initial.scroll, 'Tab alone must not reveal the bottom row');
+  const ring = await page.evaluate(async id => {
+    const panel = document.getElementById(id);
+    // Reduced-motion styles supply a brief transition duration even on the
+    // phase surface. Inspect the settled ring, not an interpolated offset.
+    await Promise.all(panel.getAnimations().filter(animation => animation.transitionProperty === 'outline-offset')
+      .map(animation => animation.finished));
+    const style = getComputedStyle(panel);
+    return { visible: panel.matches(':focus-visible'), style: style.outlineStyle,
+      width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
+  }, screenId);
+  assert.ok(ring.visible && ring.style === 'solid' && ring.width >= 2 && ring.offset < 0,
+    `the keyboard ring must be visible inside the fixed viewport: ${JSON.stringify(ring)}`);
+
+  await pressScrollKey(page, 'ArrowDown');
+  await page.waitForFunction(({ id, initialScroll }) => document.getElementById(id).scrollTop > initialScroll,
+    [{ id: screenId, initialScroll: focused.scroll }]);
+  await pressScrollKey(page, 'PageDown');
+  await page.waitForFunction(({ id, selector }) => {
+    const panel = document.getElementById(id);
+    return panel.querySelector(selector).getBoundingClientRect().bottom <=
+      Math.min(innerHeight, panel.getBoundingClientRect().bottom) + 1;
+  }, [{ id: screenId, selector: lastRow }]);
+  const revealed = await geometry();
+  assert.ok(revealed.scroll > focused.scroll && !revealed.clipped && revealed.readable, JSON.stringify(revealed));
+  assert.equal(revealed.documentScroll, initial.documentScroll, 'the panel scrolled, not the document');
+  assert.equal(revealed.focus, screenId);
+  assert.deepEqual(revealed.text, expected.row);
+  const keys = await page.evaluate(() => window.__scrollKeys);
+  assert.ok(keys.some(key => key.key === 'Tab' && key.trusted));
+  assert.deepEqual(keys.slice(-2), ['ArrowDown', 'PageDown'].map(key => ({ key, trusted: true, target: screenId })));
+}
+
+async function fireNextLiveRound(page, deadlineMs = 10000) {
+  await page.evaluate(({ deadline, matchId }) => {
     window.__socket.fire('roundStart', {
       round: 2,
       totalRounds: 10,
@@ -219,10 +322,27 @@ async function resetRound(page, deadlineMs = 10000) {
       endLetter: 'T',
       deadline: Date.now() + deadline,
       timeLeft: 10,
-      matchId: 'ui-test-match-1'
+      matchId
     });
-  }, deadlineMs);
+  }, { deadline: deadlineMs, matchId: UI_MATCH_ID });
+}
+
+async function resetRound(page, deadlineMs = 10000) {
+  await fireNextLiveRound(page, deadlineMs);
   await page.waitForTimeout(700);
+}
+
+async function readNextRoundFocus(page) {
+  // The live handler can complete the focus immediately or on its queued frame.
+  return page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      screen: document.querySelector('.screen.active')?.id,
+      round: document.getElementById('currentRound').textContent,
+      focus: document.activeElement.id || document.activeElement.tagName,
+      ready: !document.getElementById('wordInput').disabled
+    };
+  });
 }
 
 function wordValue(page) {
@@ -996,6 +1116,92 @@ async function run() {
       } finally { await page.close(); }
     });
 
+    for (const phase of ['post-submit roster', 'round results']) {
+      await test(`keyboard overflow: ${phase} exposes lower rows using Tab and native scroll keys`, async () => {
+        const page = await openGame(browser, server.origin, {
+          width: 320, height: 420, playerNames: eightPlayers, submittedOpponents: 2, reduceMotion: true
+        });
+        try {
+          // Keep the full roster mounted while enlarged text makes the phase
+          // overflow. The ordinary keyboard-compact mode intentionally omits peers.
+          await page.evaluate(() => document.documentElement.style.setProperty('--text-scale', '1.65'));
+          if (phase === 'post-submit roster') {
+            await typeWord(page, 'art');
+            await page.press('Enter');
+            assert.equal(await page.evaluate(() => document.getElementById('wordInput').disabled &&
+              document.getElementById('submitWordBtn').hidden), true);
+            assert.match(await feedback(page), /word sent/i);
+            await checkKeyboardScroll(page, 'gameScreen', '.score-hint-opponent:last-child',
+              '.score-hint-opp-name', '.game-score-status', { label: /scoreboard/i, row: ['Player8', 'Waiting'] });
+          } else {
+            await showEightPlayerRecap(page, eightPlayers);
+            await checkKeyboardScroll(page, 'resultScreen', '.standing-row:last-child',
+              '.standing-name', '.standing-word', { label: /round 1 results/i, row: ['Player8', 'art'] });
+            assert.equal(await page.evaluate(() => !document.hidden && authoritativeReady && socket.connected &&
+              document.activeElement === document.getElementById('resultScreen')), true,
+            'the scrolled recap must still own focus in an authoritative, visible page');
+            await fireNextLiveRound(page);
+            assert.deepEqual(await readNextRoundFocus(page), {
+              screen: 'gameScreen', round: '2', focus: 'wordInput', ready: true
+            }, 'an ordinary live round should hand off from the outgoing recap to the native word input');
+            // No test-side input focus: these characters must go to the element
+            // that the actual roundStart handler chose.
+            for (const character of 'art') await page.press(character);
+            assert.equal(await wordValue(page), 'ART');
+          }
+          assert.deepEqual(page.pageErrors, []);
+        } finally { await page.close(); }
+      });
+    }
+
+    await test('live next round does not steal focus from the profile settings editor', async () => {
+      const page = await openGame(browser, server.origin, { playerNames: eightPlayers, reduceMotion: true });
+      try {
+        await showEightPlayerRecap(page, eightPlayers);
+        await page.evaluate(() => showModal('profileModal', '#profileNameInput'));
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'profileNameInput');
+        await fireNextLiveRound(page);
+        assert.deepEqual(await readNextRoundFocus(page), {
+          screen: 'gameScreen', round: '2', focus: 'profileNameInput', ready: false
+        });
+        await page.press('x');
+        assert.equal(await page.evaluate(() => document.getElementById('profileNameInput').value), 'x');
+        assert.equal(await wordValue(page), '');
+        await pressEscape(page);
+        const afterClose = await readNextRoundFocus(page);
+        assert.equal(afterClose.ready, true);
+        assert.notEqual(afterClose.focus, 'wordInput', 'closing settings must not replay a skipped focus request');
+        assert.deepEqual(page.pageErrors, []);
+      } finally { await page.close(); }
+    });
+
+    await test('the longest valid word legend fits the narrow standings header', async () => {
+      const page = await openGame(browser, server.origin, {
+        width: 320, height: 568, playerNames: eightPlayers, reduceMotion: true
+      });
+      try {
+        await showEightPlayerRecap(page, eightPlayers);
+        const header = await page.evaluate(() => {
+          const title = document.getElementById('standingsTitle').getBoundingClientRect();
+          const legend = document.getElementById('longestWordLegend');
+          const text = document.createRange();
+          text.selectNodeContents(legend);
+          const box = text.getBoundingClientRect();
+          const panel = document.getElementById('resultStandings').getBoundingClientRect();
+          return {
+            copy: legend.innerText.trim(), lines: text.getClientRects().length,
+            besideTitle: box.top < title.bottom && box.bottom > title.top && box.left > title.right,
+            withinPanel: box.right <= panel.right && panel.right <= innerWidth,
+            recapFits: document.getElementById('resultScreen').scrollHeight <= innerHeight
+          };
+        });
+        assert.deepEqual(header, {
+          copy: '◆ Longest valid word', lines: 1, besideTitle: true, withinPanel: true, recapFits: true
+        });
+        assert.deepEqual(page.pageErrors, []);
+      } finally { await page.close(); }
+    });
+
     await test('lobby/help/results retain normal document scrolling', async () => {
       const lobbyPage = await browser.newPage({
         width: 320,
@@ -1049,6 +1255,97 @@ async function run() {
         assert.deepEqual(gamePage.pageErrors, []);
       } finally {
         await gamePage.close();
+      }
+    });
+
+    await test('all tutorial steps and controls are vertically reachable in short and enlarged layouts', async () => {
+      for (const { height, scale } of [{ height: 480, scale: 1 }, { height: 360, scale: 1.65 }]) {
+        const page = await browser.newPage({
+          origin: server.origin, width: 320, height,
+          media: { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] },
+          initScripts: [NO_COMFORT_INIT]
+        });
+        try {
+          await page.goto(server.origin + '/');
+          await page.waitForFunction(() => document.querySelector('#howToPlayBtn'));
+          await page.evaluate(textScale => document.documentElement.style.setProperty('--text-scale', textScale), scale);
+          await page.click('#howToPlayBtn');
+          for (const [index, tail] of ['.tutorial-letter.end', '.tutorial-step-note',
+            '.tutorial-scoring > div:last-child dd'].entries()) {
+            const step = index + 1;
+            const geometry = () => page.evaluate(({ step, tail }) => {
+              const stage = document.getElementById('tutorialSteps');
+              const lesson = document.getElementById(`tutorialStep${step}`);
+              const panel = stage.getBoundingClientRect();
+              const visible = (box, clip, element) =>
+                box.width > 0 && box.height > 0 && box.top >= Math.max(0, clip.top) - 1 &&
+                box.bottom <= Math.min(innerHeight, clip.bottom) + 1 &&
+                element.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
+              const tailElement = lesson.querySelector(tail);
+              const lastText = tailElement.lastChild;
+              const end = document.createRange();
+              end.setStart(lastText, lastText.length - 1);
+              end.setEnd(lastText, lastText.length);
+              const title = lesson.querySelector('h2');
+              const card = stage.parentElement.getBoundingClientRect();
+              const controls = [...stage.parentElement.querySelectorAll('button:not([hidden])')];
+              return {
+                current: Number(document.querySelector('[data-tutorial-dot][aria-current="step"]')?.dataset.tutorialDot),
+                titleVisible: visible(title.getBoundingClientRect(), panel, title),
+                tailVisible: visible(end.getBoundingClientRect(), panel, tailElement),
+                controlsVisible: controls.every(control => visible(control.getBoundingClientRect(), card, control)),
+                stageHeight: stage.clientHeight, overflow: stage.scrollHeight - stage.clientHeight,
+                overflowMode: getComputedStyle(stage).overflowY, scroll: stage.scrollTop,
+                focused: document.activeElement.id
+              };
+            }, { step, tail });
+
+            const start = await geometry();
+            const context = `${height}px height, ${scale}× text, step ${step}`;
+            assert.equal(start.current, step, context);
+            assert.ok(start.titleVisible && start.controlsVisible && start.stageHeight > 0,
+              `${context}: title and all visible controls must start in view: ${JSON.stringify(start)}`);
+            assert.equal(start.scroll, 0, `${context}: the new step starts at the top`);
+            if (step > 1) await page.press('Tab'); // Last action wraps to Close.
+            await page.press('Tab'); // Close to instructions.
+            assert.equal((await geometry()).focused, 'tutorialSteps', context);
+            if (scale > 1 && step === 3) {
+              assert.ok(!start.tailVisible, `${context}: fixture must exercise clipped lesson text`);
+            }
+            if (!start.tailVisible) {
+              assert.ok(start.overflow > 0 && /^(auto|scroll)$/.test(start.overflowMode),
+                `${context}: clipped lesson text needs a native scroller`);
+              let reach = await geometry();
+              for (let i = 0; i < 4 && !reach.tailVisible; i++) {
+                await pressScrollKey(page, 'PageDown');
+                const prior = reach.scroll;
+                await page.waitForFunction(previous => {
+                  const stage = document.getElementById('tutorialSteps');
+                  return stage.scrollTop > previous;
+                }, [prior]);
+                // Let the browser complete the default key scroll before sampling its end.
+                await page.waitForTimeout(200);
+                reach = await geometry();
+              }
+              assert.ok(reach.tailVisible && reach.scroll > 0 && reach.controlsVisible,
+                `${context}: keyboard scrolling must reveal the lesson's last line, not hide the controls: ${JSON.stringify(reach)}`);
+            }
+            for (let dot = 1; dot <= 3; dot++) {
+              await page.press('Tab');
+              assert.equal(await page.evaluate(() => document.activeElement.dataset.tutorialDot), String(dot), context);
+            }
+            if (step > 1) {
+              await page.press('Tab');
+              assert.equal((await geometry()).focused, 'tutorialBack', context);
+            }
+            await page.press('Tab');
+            assert.equal((await geometry()).focused, step === 3 ? 'tutorialGotItBtn' : 'tutorialNext', context);
+            await page.press('Enter');
+          }
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'howToPlayBtn',
+            'activating Got it closes the tutorial and restores focus');
+          assert.deepEqual(page.pageErrors, []);
+        } finally { await page.close(); }
       }
     });
 

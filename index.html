@@ -160,7 +160,7 @@
     </div>
 
     <!-- ── GAME SCREEN ──────────────────────────────── -->
-    <div id="gameScreen" class="screen">
+    <div id="gameScreen" class="screen" role="region" aria-label="Round play and scoreboard" tabindex="0">
       <div class="game-header">
         <div class="game-header-info">
           <p class="round-info" aria-live="polite" aria-atomic="true">
@@ -219,9 +219,9 @@
     </div>
 
     <!-- ── RESULT SCREEN ────────────────────────────── -->
-    <div id="resultScreen" class="screen">
+    <div id="resultScreen" class="screen" role="region" aria-labelledby="resultTitle" tabindex="0">
       <header class="result-heading">
-        <h1 class="arcade-title small">Round <span id="resultRound">1</span> results</h1>
+        <h1 id="resultTitle" class="arcade-title small">Round <span id="resultRound">1</span> results</h1>
         <div class="auto-advance-indicator" id="autoAdvanceIndicator" role="timer" aria-live="off">
           <span class="auto-advance-label" id="autoAdvanceLabel">Next round</span>
           <strong id="autoAdvanceTime">5s</strong>
@@ -232,7 +232,7 @@
       <section id="resultStandings" class="standings-panel" aria-labelledby="standingsTitle" hidden>
         <div class="standings-heading">
           <h2 id="standingsTitle" class="section-kicker">Standings</h2>
-          <span id="longestWordLegend" class="standings-legend" aria-hidden="true" hidden>◆ Longest word</span>
+          <span id="longestWordLegend" class="standings-legend" aria-hidden="true" hidden>◆ Longest valid word</span>
         </div>
         <div class="standings-columns" aria-hidden="true"><span>#</span><span>Player</span><span>Word</span><span>Round</span><span>Total</span></div>
         <ol id="resultScores" class="standings-list" role="list" aria-labelledby="standingsTitle"></ol>

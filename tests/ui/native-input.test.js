@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { Browser, startStaticServer } = require('../helpers/browser');
+const { captureStandings, assertStandings } = require('../helpers/standings-oracle');
 
 const root = path.resolve(__dirname, '../..');
 const snapshot = () => ({
@@ -643,9 +644,11 @@ async function run() {
       }
       await page.waitForFunction(() => {
         const row = document.querySelector('#resultScores [data-player-id="p1"]');
-        return row?.querySelector('.result-tally')?.textContent === '15' &&
+        return getComputedStyle(document.querySelector('#resultScreen')).opacity === '1' &&
+          row?.querySelector('.result-tally')?.textContent === '15' &&
           !row.getAnimations().some(animation => animation.playState === 'running');
       });
+      assertStandings((await captureStandings(page)).genuine, roundEnd.results);
       const replay = await page.evaluate(({ data, state }) => {
         const row = document.querySelector('#resultScores [data-player-id="p1"]');
         window.__socket.fire('roundEnd', data);
@@ -661,6 +664,7 @@ async function run() {
       }, { data: roundEnd, state });
       assert.deepEqual(replay, { duplicateUnchanged: true, tally: '15', running: false, order: ['p1', 'p2'] },
         'duplicate delivery and paused restore must not replay the result motion');
+      assertStandings((await captureStandings(page)).genuine, roundEnd.results);
       assert.deepEqual(page.pageErrors, []);
       await page.close();
     }

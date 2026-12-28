@@ -172,7 +172,9 @@ test('production server excludes AT from the pair pool when nouns are disabled',
 });
 
 test('unchanged server rejects ADRIFT on an AT pair available through a fixture category', async (t) => {
-  const base = path.join(root, '.cache', 'wb-mobile', 'round-v2');
+  // Keep the copied server under the project so its dependencies still resolve.
+  const scratch = process.env.TMPDIR && path.resolve(process.env.TMPDIR);
+  const base = scratch?.startsWith(root + path.sep) ? scratch : path.join(root, '.cache', 'wb-mobile', 'round-v2');
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, 'adrift-fixture-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -214,7 +216,11 @@ test('unchanged server rejects ADRIFT on an AT pair available through a fixture 
   a.client.emit('submitWord', { word: 'art', matchId: round.matchId, round: round.round });
   b.client.emit('submitWord', { word: 'azzzzt', matchId: round.matchId, round: round.round });
   const end = await a.client.waitFor('roundEnd');
-  assert.equal(end.results.find(r => r.playerId === a.confirmed.playerId).isValid, true);
+  const { word, isValid, points, bonus, priorScore, totalScore } =
+    end.results.find(r => r.playerId === a.confirmed.playerId);
+  assert.deepEqual({ word, isValid, points, bonus, priorScore, totalScore }, {
+    word: 'art', isValid: true, points: 4, bonus: 1, priorScore: 0, totalScore: 4
+  });
   assert.equal(end.results.find(r => r.playerId === b.confirmed.playerId).isValid, false);
 });
 

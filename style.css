@@ -1776,7 +1776,9 @@ body.timer-critical::before {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(4rem, auto) auto;
+  /* Give the lessons the remaining height so short cards can keep the
+     navigation reachable while the instructions scroll. */
+  grid-template-rows: auto minmax(4rem, 1fr) auto;
   gap: 10px;
   max-width: 30rem;
   text-align: left;
@@ -2619,6 +2621,13 @@ body[data-screen="resultScreen"] {
     max(var(--play-gutter), env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom))
     max(var(--play-gutter), env(safe-area-inset-left));
+}
+
+/* These are fixed to the visual viewport, so an outer focus ring is clipped. */
+:is(#gameScreen, #resultScreen).active:focus-visible {
+  outline: 3px solid var(--phase-ice);
+  outline-offset: -3px;
+  box-shadow: none;
 }
 
 #gameScreen .game-header {

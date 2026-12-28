@@ -5,9 +5,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Browser } = require('./helpers/browser');
+const { captureStandings, assertStandings, assertNegativeControls } = require('./helpers/standings-oracle');
 const { createGameServer } = require('../server');
 const root = path.resolve(__dirname, '..');
-const output = process.env.UI_SCREENSHOT_DIR || path.join(root, '.cache/wb-mobile/round-v2');
+const output = process.env.UI_SCREENSHOT_DIR || path.join(root, '.cache/wb-mobile/round-v2/polish');
 const lookup = JSON.parse(fs.readFileSync(path.join(root, 'word_lookup.json')));
 const names = ['ZinniaQuillington', 'BrambleWicklesworth', 'FizzlebottomMoon', 'CloverTanglewood',
   'WobbletonSparkle', 'PuddlewhiskFern', 'MossyThunderwick', 'NimbleberryCloud'];
@@ -136,7 +137,26 @@ async function submit(page, word) {
   await page.waitForFunction(() => submitted && document.querySelector('#wordInput').disabled, [], 5000);
 }
 
-async function statuses(page, expected, ownScore, word) {
+async function waitViewportLayout(page, width, height, compact) {
+  await foreground(page);
+  await page.waitForFunction(({ width, height, compact }) => {
+    const screen = document.querySelector('#gameScreen');
+    const peers = document.querySelector('#scoreHintPeers');
+    const shown = el => !!el && el.getClientRects().length > 0 &&
+      getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility === 'visible';
+    if (Math.round(visualViewport.width) !== width || Math.round(visualViewport.height) !== height ||
+        screen.classList.contains('short-viewport') !== compact) return false;
+    if (compact) return getComputedStyle(peers).display === 'none';
+    return shown(peers) && shown(document.querySelector('#gameScoreMyName')) &&
+      shown(document.querySelector('#gameScoreMyStatus')) &&
+      [...peers.querySelectorAll('.score-hint-opponent')].every(row =>
+        shown(row) && shown(row.querySelector('.score-hint-opp-name')) &&
+        shown(row.querySelector('.game-score-status')));
+  }, [{ width, height, compact }], 5000);
+}
+
+async function statuses(page, expected, ownScore, word, viewport = [390, 640]) {
+  await waitViewportLayout(page, ...viewport, false);
   await page.waitForFunction(expected => {
     const rows = [...document.querySelectorAll('#scoreHintPeers .score-hint-opponent')];
     return rows.length === expected.length && expected.every(({ id, status, score }) => {
@@ -154,25 +174,38 @@ async function statuses(page, expected, ownScore, word) {
       scale: visualViewport.scale, ownScore: Number(document.querySelector('#scoreHintYou')?.textContent),
       ownWord: input?.value.toLowerCase(), ownSubmitted: submitted && input?.disabled,
       submitted,
-      peers: rows.map(row => ({ id: row.dataset.pid, text: row.textContent,
+      ownName: document.querySelector('#gameScoreMyName')?.innerText,
+      expectedOwnName: players.find(player => player.id === myPlayerId)?.name,
+      peers: rows.map(row => ({ id: row.dataset.pid, text: row.innerText, rawText: row.textContent,
         score: Number(row.dataset.score), name: row.dataset.name })),
-      ownText: me?.textContent, active: document.querySelector('.screen.active')?.id
+      ownText: me?.innerText, active: document.querySelector('.screen.active')?.id
     };
   }, { expected, ownScore, word });
   assert.equal(snapshot.active, 'gameScreen');
   assert.equal(snapshot.scale, 1, `unexpected mobile zoom: ${JSON.stringify(snapshot)}`);
   assert.equal(snapshot.ownScore, ownScore, JSON.stringify(snapshot));
+  assert.ok(snapshot.expectedOwnName && snapshot.ownName === snapshot.expectedOwnName,
+    `own visible name missing: ${JSON.stringify(snapshot)}`);
   assert.match(snapshot.ownText || '', snapshot.submitted ? /submitted|sent/i : /waiting/i,
     `own visible status missing: ${JSON.stringify(snapshot)}`);
+  for (const peer of expected) {
+    const shown = snapshot.peers.find(item => item.id === peer.id);
+    assert.ok(shown?.text.includes(peer.name) &&
+      new RegExp(peer.status === 'submitted' ? 'submitted|sent' : 'waiting', 'i').test(shown.text),
+    `peer name and status must be visible: ${JSON.stringify(shown)}`);
+  }
   if (word) {
     assert.equal(snapshot.ownWord, word);
     assert.equal(snapshot.ownSubmitted, true, 'own accepted answer must remain visible and locked');
     assert.ok(snapshot.peers.every(peer =>
-      !peer.text.replace(peer.name, '').toLowerCase().includes(word.toLowerCase())),
+      !peer.rawText.replace(peer.name, '').toLowerCase().includes(word.toLowerCase())),
       `opponent answer leaked: ${JSON.stringify(snapshot.peers)}`);
   }
-  await auditFit(page, ['#scoreHintMeRow', ...expected.map(({ id }) =>
-    `#scoreHintPeers .score-hint-opponent[data-pid="${id}"]`)]);
+  await auditFit(page, ['#scoreHintMeRow', '#gameScoreMyName', '#gameScoreMyStatus',
+    ...expected.flatMap(({ id }) => {
+      const row = `#scoreHintPeers .score-hint-opponent[data-pid="${id}"]`;
+      return [row, `${row} .score-hint-opp-name`, `${row} .game-score-status`];
+    })]);
 }
 
 async function reachable(page, selector) {
@@ -234,6 +267,9 @@ async function match(browser, origin, count, failures) {
       assert.equal(pair, 'at', 'authoritative server must draw A–T');
       const valid = round === 1 ? 'art' : 'adrift';
       const invalid = pair[0] + 'z'.repeat(18) + pair[1];
+      const expectedPeers = (view, sent) => ids.map((id, i) => ({
+        id, name: names[i], status: sent.includes(i) ? 'submitted' : 'waiting', score: scores[id]
+      })).filter((_, i) => i !== view);
       assert.ok(!(lookup[pair] || []).includes(invalid), `invented word unexpectedly in dictionary: ${invalid}`);
       assert.ok(invalid.length > valid.length, 'invalid answer must be longer than valid answers');
       if (round === 2 && count === 2) {
@@ -258,10 +294,15 @@ async function match(browser, origin, count, failures) {
         await capture(host, 'game-320x360-long-word.png', 'gameScreen');
         for (const [width, height] of [[320, 360], [320, 568], [390, 640], [320, 360]]) {
           await host.setViewport(width, height, { mobile: true });
-          await foreground(host);
+          await waitViewportLayout(host, width, height, height === 360);
           assert.equal(await host.evaluate(() => document.activeElement?.id), 'wordInput',
             `focus lost at ${width}x${height}`);
           await record(failures, `${width}x${height} simultaneous fit`, () => auditFit(host, controls));
+          if (height === 568 || height === 640) {
+            await statuses(host, expectedPeers(0, []), scores[ids[0]], undefined, [width, height]);
+            assert.equal(await host.evaluate(() => document.activeElement?.id), 'wordInput',
+              'same-round growth must retain input focus while roster is visible');
+          }
           await capture(host, `game-${width}x${height}.png`, 'gameScreen');
           for (const selector of ['#wordInput', '#submitWordBtn']) {
             await record(failures, `${width}x${height} reach ${selector}`, () => host._hitTarget(selector));
@@ -272,8 +313,11 @@ async function match(browser, origin, count, failures) {
         await host.press('Enter');
         await host.waitForFunction(() => submitted && document.querySelector('#wordInput').disabled, [], 5000);
         await host.setViewport(320, 568, { mobile: true });
-        assert.deepEqual(await host.evaluate(() => [Math.round(visualViewport.width), Math.round(visualViewport.height)]),
-          [320, 568], 'viewport must restore');
+        await statuses(host, expectedPeers(0, [0]), scores[ids[0]], valid, [320, 568]);
+        assert.equal(await host.evaluate(() => {
+          const el = document.querySelector('#submitWordBtn'), r = el.getBoundingClientRect();
+          return getComputedStyle(el).display === 'none' || el.hidden || r.width === 0 || r.height === 0;
+        }), true, 'submitted growth must not show a giant disabled Submit');
       }
       // Statuses may intentionally be suppressed in compact-height layouts.
       await Promise.all(pages.map(page => page.setViewport(390, 640, { mobile: true })));
@@ -286,9 +330,6 @@ async function match(browser, origin, count, failures) {
           await record(failures, `${count}-player gameplay reach ${selector}`, () => host._hitTarget(selector));
         }
       }
-      const expectedPeers = (view, sent) => ids.map((id, i) => ({
-        id, name: names[i], status: sent.includes(i) ? 'submitted' : 'waiting', score: scores[id]
-      })).filter((_, i) => i !== view);
       await statuses(host, expectedPeers(0, round === 1 && count === 2 ? [0] : []), scores[ids[0]]);
       // Round 1 host wins speed; round 2 host's longer invalid answer cannot win longest.
       const order = round === 1 ? pages.map((_, i) => i) : [1, 0, ...pages.map((_, i) => i).slice(2)];
@@ -344,6 +385,8 @@ async function match(browser, origin, count, failures) {
         return result.totalScore > result.priorScore && tally.value < result.totalScore;
       }), 'foreground host must sample a live tally transition');
       await host.waitForFunction(expected => document.querySelector('.screen.active')?.id === 'resultScreen' &&
+        !document.querySelector('#resultScores').getAnimations({ subtree: true })
+          .some(animation => animation.playState === 'running') &&
         expected.every(result => {
           const row = [...document.querySelectorAll('#resultScores .standing-row')]
             .find(item => item.dataset.playerId === result.playerId);
@@ -372,6 +415,12 @@ async function match(browser, origin, count, failures) {
       assert.equal(ui.active, 'resultScreen');
       assert.ok(ui.visible, 'multiplayer standings must be visible');
       assert.ok(ui.legendVisible, 'valid answers must show the longest-word legend');
+      const publicStandings = await captureStandings(host, round === 2);
+      assertStandings(publicStandings.genuine, results);
+      if (round === 2) {
+        assertNegativeControls(publicStandings.controls, results);
+        assertStandings((await captureStandings(host)).genuine, results);
+      }
       assert.equal(ui.rows.length, count);
       assert.equal(ui.rows.filter(row => row.own).length, 1);
       assert.equal(ui.rows.find(row => row.own).id, ids[0], 'own recap must use the is-you standing row');
@@ -389,7 +438,7 @@ async function match(browser, origin, count, failures) {
         assert.match(row.total || '', new RegExp(`\\b${result.totalScore}\\b`));
         assert.equal(Number(row.tally), result.totalScore);
         assert.equal(row.tallyHidden, 'true');
-        ranks[result.playerId] = rank;
+        ranks[result.playerId] = publicStandings.genuine.rows.find(item => item.id === result.playerId).rank;
       }
       fs.writeFileSync(path.join(output, `real-${count}-round-${round}-scores.json`), JSON.stringify({
         round, sample: initial, scores: results.map(result => ({
@@ -398,7 +447,8 @@ async function match(browser, origin, count, failures) {
         }))
       }, null, 2) + '\n');
       if (round === 1) firstRanks = ranks;
-      else assert.ok(ids.some(id => firstRanks[id] !== ranks[id]), 'at least one player must change rank');
+      else assert.ok(ids.some(id => parseInt(firstRanks[id], 10) !== parseInt(ranks[id], 10)),
+        'at least one visibly rendered rank number must change');
       scores = Object.fromEntries(results.map(result => [result.playerId, result.totalScore]));
       const expected = await host.evaluate(deadline => Math.ceil(Math.max(0, deadline - serverNow()) / 1000), data.pauseDeadline);
       assert.ok(Number.isFinite(ui.displayed) && Math.abs(ui.displayed - expected) <= 1,

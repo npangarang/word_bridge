@@ -2898,7 +2898,12 @@ function applyRoundStart(data, options = {}) {
       (!sameMatch || data.round <= previousRound)) return;
   const readyInitiator = !restore && readyForWordFocusRoom && readyForWordFocusRoom === myRoomCode
     ? $('readyUpLobbyBtn') : null;
-  const initiator = options.initiator || readyInitiator;
+  const recap = $('resultScreen');
+  // Only the outgoing scroll anchor itself can hand off focus, not an
+  // editable element or control the player is using.
+  const recapInitiator = sameMatch && recap.classList.contains('active') && document.activeElement === recap
+    ? recap : null;
+  const initiator = options.initiator || readyInitiator || recapInitiator;
   // Snapshot before showScreen: a transition can close the tutorial or hide a
   // focused settings control, making the body look like an available target.
   const modalWasOpen = !!document.querySelector('.modal-overlay.active');

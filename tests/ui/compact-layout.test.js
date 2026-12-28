@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { Browser, startStaticServer } = require('../helpers/browser');
+const { captureStandings, assertStandings, assertNegativeControls } = require('../helpers/standings-oracle');
 const root = path.resolve(__dirname, '../..');
 const shots = process.env.UI_SCREENSHOT_DIR || path.join(root, 'screenshots/ui');
 
@@ -147,6 +148,38 @@ async function run() {
       assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'focusing must not zoom');
       await assertSimultaneous(page, controls, ['#wordInput', '#submitWordBtn'],
         `${width}x${Math.min(height, 360)} above-keyboard gameplay`);
+      await page.waitForFunction(() => document.querySelector('#gameScreen').classList.contains('short-viewport') &&
+        getComputedStyle(document.querySelector('#scoreHintPeers')).display === 'none');
+      await page.evaluate(() => window.__socket.fire('playerSubmitted', { playerId: 'p2', playerName: 'Player2' }));
+      await page.setViewport(width, 640, { mobile: true });
+      await page.waitForFunction(() => !document.querySelector('#gameScreen').classList.contains('short-viewport') &&
+        document.querySelector('#scoreHintPeers .score-hint-opponent')?.getBoundingClientRect().height > 0);
+      const roster = ['#scoreHintMeRow', '#gameScoreMyName', '#gameScoreMyStatus',
+        ...Array.from({ length: 7 }, (_, i) => `#scoreHintPeers .score-hint-opponent[data-pid="p${i + 2}"]`)];
+      const checkRoster = async ownStatus => {
+        await assertSimultaneous(page, roster, [], 'same-round expanded roster');
+        const shown = await page.evaluate(() => ({
+          own: document.querySelector('#scoreHintMeRow').innerText,
+          peers: [...document.querySelectorAll('#scoreHintPeers .score-hint-opponent')].map(row => row.innerText)
+        }));
+        assert.match(shown.own, ownStatus);
+        assert.ok(shown.own.includes('Player1'), `visible own name missing: ${JSON.stringify(shown)}`);
+        assert.equal(shown.peers.length, 7);
+        for (let i = 2; i <= 8; i++) {
+          assert.ok(shown.peers.some(text => text.includes(`Player${i}`) &&
+            (i === 2 ? /submitted|sent/i : /waiting/i).test(text)),
+          `visible mixed-status roster missing Player${i}: ${JSON.stringify(shown)}`);
+        }
+      };
+      await checkRoster(/waiting/i);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'wordInput',
+        'unsent same-round growth must retain focus');
+      await page.setViewport(width, Math.min(height, 360), { mobile: true });
+      await page.waitForFunction(() => document.querySelector('#gameScreen').classList.contains('short-viewport') &&
+        getComputedStyle(document.querySelector('#scoreHintPeers')).display === 'none');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'wordInput',
+        'shrinking again must retain focus');
+      await assertSimultaneous(page, controls, ['#wordInput', '#submitWordBtn'], 'same-round compact shrink');
       await page._send('Input.insertText', { text: 't' });
       await page.press('Enter');
       assert.deepEqual(await page.evaluate(() => window.__socketEmits.filter(item => item.event === 'submitWord')
@@ -159,6 +192,15 @@ async function run() {
         const field = document.querySelector('#wordInput');
         return [field.value.toLowerCase(), field.disabled, document.querySelector('#tile1').textContent];
       }), ['art', true, 'A'], 'a stale match cannot replace the accepted entry');
+      await page.setViewport(width, 640, { mobile: true });
+      await page.waitForFunction(() => document.querySelector('#scoreHintPeers .score-hint-opponent')?.getBoundingClientRect().height > 0);
+      await checkRoster(/submitted|sent/i);
+      assert.deepEqual(await page.evaluate(() => {
+        const input = document.querySelector('#wordInput'), button = document.querySelector('#submitWordBtn');
+        const r = button.getBoundingClientRect();
+        return [input.value.toLowerCase(), input.disabled,
+          button.hidden || getComputedStyle(button).display === 'none' || r.width === 0 || r.height === 0];
+      }), ['art', true, true], 'same-round submitted growth keeps the answer and hides Submit');
       await page.setViewport(width, height, { mobile: true });
       await page.evaluate(() => window.__socket.fire('roundStart', {
         round: 2, totalRounds: 10, startLetter: 'A', endLetter: 'T',
@@ -176,26 +218,31 @@ async function run() {
       const page = await game(browser, server.origin, { width, height });
       pages.push(page);
       await page._send('Page.bringToFront');
-      await page.evaluate(() => {
-        const results = Array.from({ length: 8 }, (_, i) => ({
+      const results = Array.from({ length: 8 }, (_, i) => ({
           playerId: `p${i + 1}`, name: `Player${i + 1}LongNameXXXXX`,
-          word: i === 0 ? 'abcdefghijklmnopqrst' : i === 1 ? 'adapt' : i === 2 ? 'adult' : 'art',
-          isValid: i !== 0, timeTaken: 1 + i / 10, points: i === 0 ? 0 : i === 1 || i === 2 ? 5 : 3,
+          word: i === 0 ? 'abcdefghijklmnopqrst' : i === 1 ? 'adapt' : i === 2 ? 'adult' :
+            i === 6 ? '' : i === 7 ? '(no submission)' : 'art',
+          isValid: i !== 0 && i < 6, timeTaken: 1 + i / 10, points: i === 0 || i >= 6 ? 0 : i === 1 || i === 2 ? 5 : 3,
           bonus: 0, priorScore: 8 - i,
-          totalScore: 8 - i + (i === 0 ? 0 : i === 1 || i === 2 ? 5 : 3)
+          totalScore: 8 - i + (i === 0 || i >= 6 ? 0 : i === 1 || i === 2 ? 5 : 3)
         }));
+      await page.evaluate(results => {
         window.__socket.fire('roundEnd', { results, pair: ['A', 'T'], round: 1, matchId: 'compact-match',
           totalRounds: 10, examples: ['adrift'], pauseTime: 5, pauseDeadline: Date.now() + 5000 });
-      });
+      }, results);
       await page.waitForFunction(() => {
         const screen = document.querySelector('#resultScreen');
         return screen.classList.contains('active') && getComputedStyle(screen).opacity === '1' &&
           !screen.getAnimations({ subtree: true }).some(animation => animation.playState === 'running');
       });
       assert.equal(await page.evaluate(() => document.querySelectorAll('#resultScores .standing-row').length), 8);
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#resultScores .standing-row[data-longest="true"]')]
-        .map(row => row.dataset.playerId).sort()), ['p2', 'p3'],
-      'only tied longest valid answers are marked');
+      const publicStandings = await captureStandings(page, true);
+      assertStandings(publicStandings.genuine, results);
+      assertNegativeControls(publicStandings.controls, results);
+      assertStandings((await captureStandings(page)).genuine, results);
+      const legend = await readable(page, '#longestWordLegend', '◆ Longest valid word');
+      assert.equal(legend.text, '◆ Longest valid word');
+      assert.ok(legend.fitsViewport && !legend.clipped.length, `legend clipped: ${JSON.stringify(legend)}`);
       await assertSimultaneous(page, ['.result-heading',
         ...Array.from({ length: 8 }, (_, i) => `#resultScores .standing-row[data-player-id="p${i + 1}"]`),
         '#examplesContainer'], [], `${width}x${height} complete recap`);
@@ -203,6 +250,19 @@ async function run() {
         .every(row => /LongNameXXXXX/.test(row.textContent))), true);
       assert.match(await page.evaluate(() => document.querySelector('#resultScores [data-player-id="p1"]').textContent),
         /abcdefghijklmnopqrst.*invalid/i);
+      const noValid = results.map(result => ({ ...result, isValid: false, points: 0,
+        priorScore: result.totalScore }));
+      await page.evaluate(results => {
+        window.__socket.fire('roundStart', { round: 2, totalRounds: 10, startLetter: 'A', endLetter: 'T',
+          deadline: Date.now() + 30000, timeLeft: 30, matchId: 'compact-match' });
+        window.__socket.fire('roundEnd', { results, pair: ['A', 'T'], round: 2, matchId: 'compact-match',
+          totalRounds: 10, examples: ['adrift'], pauseTime: 5, pauseDeadline: Date.now() + 5000 });
+      }, noValid);
+      await page.waitForFunction(() => document.querySelector('#resultScreen').classList.contains('active') &&
+        getComputedStyle(document.querySelector('#resultScreen')).opacity === '1' &&
+        !document.querySelector('#resultScores').getAnimations({ subtree: true })
+          .some(animation => animation.playState === 'running'));
+      assertStandings((await captureStandings(page)).genuine, noValid);
       assert.deepEqual(page.pageErrors, []);
       console.log(`PASS eight-player recap rows and longest ties at ${width}x${height}`);
     } catch (error) { failures.push(`eight-player recap ${width}x${height}: ${error.message}`); console.error(`FAIL ${failures.at(-1)}`); }
