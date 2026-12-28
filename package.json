@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test:server": "node --test tests/server*.test.js",
-    "test:ui": "node tests/ui/game-ui.test.js && node tests/ui/native-input.test.js && node tests/ui/compact-layout.test.js",
+    "test:ui": "node tests/ui/game-ui.test.js && node tests/ui/native-input.test.js && node tests/ui/compact-layout.test.js && node tests/ui/adrift.test.js",
     "test:e2e": "node tests/e2e/multiplayer.test.js",
     "test": "npm run test:server && npm run test:ui && npm run test:e2e"
   },

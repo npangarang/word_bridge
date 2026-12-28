@@ -18,7 +18,7 @@
     <!-- ── NAME SCREEN ──────────────────────────────── -->
     <div id="nameScreen" class="screen active">
       <h1 class="arcade-title">WORD<br>BRIDGE</h1>
-      <button id="howToPlayBtn" class="how-to-play-btn" type="button">HOW TO PLAY</button>
+      <button id="howToPlayBtn" class="how-to-play-btn" type="button" aria-haspopup="dialog" aria-controls="tutorialModal">HOW TO PLAY</button>
 
       <div class="input-group" style="margin-top: 24px;">
         <label class="form-label" for="playerNameInput">Display name</label>
@@ -160,7 +160,7 @@
     </div>
 
     <!-- ── GAME SCREEN ──────────────────────────────── -->
-    <div id="gameScreen" class="screen">
+    <div id="gameScreen" class="screen" role="region" aria-label="Round play and scoreboard" tabindex="0">
       <div class="game-header">
         <div class="game-header-info">
           <p class="round-info" aria-live="polite" aria-atomic="true">
@@ -169,7 +169,7 @@
           </p>
           <span class="room-code-chip" id="gameRoomCode" aria-label="Room code"></span>
         </div>
-        <div id="submissionsStatus" class="submissions-status" aria-live="polite" aria-label="Players who have submitted"></div>
+        <p id="submissionsStatus" class="submissions-status" aria-live="polite"></p>
       </div>
 
       <div class="game-play">
@@ -179,21 +179,6 @@
           <div class="letter-plate"><span>Ends with</span><div id="tile2" class="tile">A</div></div>
         </div>
         <p class="tile-pair-text sr-only" id="tilePairAnnounce">Start letter A, end letter A</p>
-
-        <div class="score-hint" id="scoreHint" aria-live="polite" aria-atomic="false">
-          <span class="score-hint-row score-hint-me" id="scoreHintMeRow">
-            <span class="dot dot-you" aria-hidden="true"></span>
-            <span>You:</span>
-            <strong id="scoreHintYou">0</strong>
-          </span>
-          <span class="score-hint-row score-hint-best" id="scoreHintBestRow" hidden>
-            <span class="dot dot-best" aria-hidden="true"></span>
-            <span>BEST</span>
-            <strong id="scoreHintBest">0</strong>
-          </span>
-          <span class="score-hint-empty" id="scoreHintEmpty">Waiting for opponents</span>
-          <div id="scoreHintPeers" class="score-hint-peers" role="list" aria-label="Opponent scores" tabindex="0" hidden></div>
-        </div>
 
         <div class="timer" id="timer" role="timer" aria-label="Round timer">
           <div id="timerBar" class="timer-bar">
@@ -205,37 +190,54 @@
 
       </div>
       <form id="wordForm" class="game-input-zone" autocomplete="off">
-        <label class="form-label" for="wordInput">Your word</label>
+        <div class="word-form-label">
+          <label class="form-label" for="wordInput">Your word</label>
+          <span id="wordCount" aria-hidden="true">0 / 20</span>
+        </div>
         <input type="text" id="wordInput" class="word-input" inputmode="text" enterkeyhint="send" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Tap to type" aria-describedby="wordInputHelp tilePairAnnounce" disabled>
         <p id="wordFeedback" class="word-feedback" role="status"></p>
         <button id="submitWordBtn" class="arcade-btn arcade-btn-primary game-submit-btn" type="submit" disabled>SUBMIT WORD</button>
         <p id="wordInputHelp" class="sr-only">Use up to 20 letters or hyphens. Press Enter or Submit word to send your answer.</p>
       </form>
+      <section class="score-hint" id="scoreHint" aria-labelledby="gameScoreTitle" aria-live="polite" aria-atomic="false">
+        <div class="game-score-heading">
+          <h2 id="gameScoreTitle">Scoreboard</h2>
+          <span aria-hidden="true">Total</span>
+        </div>
+        <div class="score-hint-row score-hint-me" id="scoreHintMeRow">
+          <span class="score-hint-player"><span class="score-hint-you-label">You:</span> <span id="gameScoreMyName"></span></span>
+          <span class="game-score-status" id="gameScoreMyStatus"></span>
+          <strong id="scoreHintYou">0</strong>
+        </div>
+        <div class="score-hint-row score-hint-best" id="scoreHintBestRow" hidden>
+          <span>Best</span>
+          <strong id="scoreHintBest">0</strong>
+        </div>
+        <p class="score-hint-empty" id="scoreHintEmpty">Waiting for opponents</p>
+        <div id="scoreHintPeers" class="score-hint-peers" role="list" aria-label="Opponent scores and statuses" hidden></div>
+      </section>
     </div>
 
     <!-- ── RESULT SCREEN ────────────────────────────── -->
-    <div id="resultScreen" class="screen">
+    <div id="resultScreen" class="screen" role="region" aria-labelledby="resultTitle" tabindex="0">
       <header class="result-heading">
-        <h1 class="arcade-title small">Round <span id="resultRound">1</span> results</h1>
+        <h1 id="resultTitle" class="arcade-title small">Round <span id="resultRound">1</span> results</h1>
         <div class="auto-advance-indicator" id="autoAdvanceIndicator" role="timer" aria-live="off">
           <span class="auto-advance-label" id="autoAdvanceLabel">Next round</span>
           <strong id="autoAdvanceTime">5s</strong>
           <div class="auto-advance-bar" aria-hidden="true"><div class="auto-advance-fill"></div></div>
         </div>
       </header>
-      <div class="result-core">
-        <section id="resultCards" aria-label="Your round"></section>
-        <section id="podiumSection" aria-labelledby="podiumTitle">
-          <h2 class="section-kicker" id="podiumTitle">Top totals</h2>
-          <ol id="resultPodium" class="result-podium" role="list"></ol>
-          <p id="podiumTieNote" class="podium-tie-note" hidden></p>
-        </section>
-        <div id="examplesContainer" class="examples-container"></div>
-      </div>
-      <details id="resultStandings" class="standings-panel">
-        <summary id="standingsTitle">Full standings <span id="standingsCount"></span></summary>
+      <section id="resultCards" aria-label="Your round" hidden></section>
+      <section id="resultStandings" class="standings-panel" aria-labelledby="standingsTitle" hidden>
+        <div class="standings-heading">
+          <h2 id="standingsTitle" class="section-kicker">Standings</h2>
+          <span id="longestWordLegend" class="standings-legend" aria-hidden="true" hidden>◆ Longest valid word</span>
+        </div>
+        <div class="standings-columns" aria-hidden="true"><span>#</span><span>Player</span><span>Word</span><span>Round</span><span>Total</span></div>
         <ol id="resultScores" class="standings-list" role="list" aria-labelledby="standingsTitle"></ol>
-      </details>
+      </section>
+      <div id="examplesContainer" class="examples-container"></div>
     </div>
 
     <!-- ── END SCREEN ──────────────────────────────── -->
@@ -262,32 +264,57 @@
       <button id="tutorialClose" class="tutorial-close" type="button" aria-label="Close tutorial">×</button>
       <div class="modal-title tutorial-title" id="tutorialTitle">HOW TO PLAY</div>
 
-      <!-- STEP 1: SEE THE LETTERS -->
-      <div class="tutorial-step">
-        <h2 class="tutorial-step-label">Step 1 · See the letters</h2>
-        <p class="tutorial-step-text">Each round gives you two letters.</p>
-        <div class="tutorial-letter-pair" aria-hidden="true">
-          <span class="tutorial-letter start">A</span>
-          <span class="tutorial-letter-dots">· · ·</span>
-          <span class="tutorial-letter end">T</span>
+      <p id="tutorialStatus" class="sr-only" role="status" aria-atomic="true">Step 1 of 3: See the letters</p>
+      <div id="tutorialSteps" class="tutorial-steps" role="region" aria-label="Instructions" tabindex="0">
+        <section class="tutorial-step" id="tutorialStep1" data-tutorial-step="1" aria-labelledby="tutorialStep1Title">
+          <h2 class="tutorial-step-label" id="tutorialStep1Title">See the letters</h2>
+          <p class="tutorial-step-text">Each round gives you the first and last letters. Here, your word must start with A and end with T.</p>
+          <div class="tutorial-letter-pair" aria-hidden="true">
+            <span class="tutorial-letter start">A</span>
+            <span class="tutorial-letter-bridge"></span>
+            <span class="tutorial-letter end">T</span>
+          </div>
+        </section>
+
+        <section class="tutorial-step" id="tutorialStep2" data-tutorial-step="2" aria-labelledby="tutorialStep2Title" aria-hidden="true">
+          <h2 class="tutorial-step-label" id="tutorialStep2Title">Build a word</h2>
+          <p class="tutorial-step-text">Find a word that fits. For A to T, try:</p>
+          <ul class="tutorial-examples" aria-label="Example words">
+            <li><span>A</span><span class="tutorial-example-fill">R</span><span class="tutorial-example-end">T</span></li>
+            <li><span>A</span><span class="tutorial-example-fill">DRIF</span><span class="tutorial-example-end">T</span></li>
+            <li><span>A</span><span class="tutorial-example-fill">PRICO</span><span class="tutorial-example-end">T</span></li>
+          </ul>
+          <p class="tutorial-step-note">Tap the word field to open your keyboard. Use up to 20 characters (letters and hyphens).</p>
+        </section>
+
+        <section class="tutorial-step" id="tutorialStep3" data-tutorial-step="3" aria-labelledby="tutorialStep3Title" aria-hidden="true">
+          <h2 class="tutorial-step-label" id="tutorialStep3Title">Submit and score</h2>
+          <p class="tutorial-step-text">Tap Submit word or press Enter before time runs out.</p>
+          <dl class="tutorial-scoring">
+            <div>
+              <dt>Multiplayer</dt>
+              <dd>Earn 1 point per character in a valid word, including hyphens. First valid word: +1. Highest total after 10 rounds wins.</dd>
+            </div>
+            <div>
+              <dt>Solo</dt>
+              <dd>Earn 1 point for a valid word of any length, plus 1 extra point if you submit it within the first 3 seconds.</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <div class="tutorial-controls">
+        <div class="tutorial-progress" role="group" aria-label="Tutorial steps">
+          <button type="button" class="tutorial-dot" data-tutorial-dot="1" aria-current="step" aria-controls="tutorialStep1" aria-label="Step 1 of 3: See the letters"></button>
+          <button type="button" class="tutorial-dot" data-tutorial-dot="2" aria-controls="tutorialStep2" aria-label="Step 2 of 3: Build a word"></button>
+          <button type="button" class="tutorial-dot" data-tutorial-dot="3" aria-controls="tutorialStep3" aria-label="Step 3 of 3: Submit and score"></button>
+        </div>
+        <div class="tutorial-actions">
+          <button id="tutorialBack" class="arcade-btn arcade-btn-secondary" type="button" disabled>Back</button>
+          <button id="tutorialNext" class="arcade-btn arcade-btn-primary" type="button">Next</button>
+          <button id="tutorialGotItBtn" class="arcade-btn arcade-btn-primary" type="button" hidden>Got it</button>
         </div>
       </div>
-
-      <!-- STEP 2: BUILD A WORD -->
-      <div class="tutorial-step">
-        <h2 class="tutorial-step-label">Step 2 · Build a word</h2>
-        <p class="tutorial-step-text">Type a word that starts with A and ends with T, like <strong>ABOUT</strong>.</p>
-        <p class="tutorial-step-note">Tap the field to open your keyboard. Use up to 20 letters or hyphens. Press Enter or tap Submit word.</p>
-      </div>
-
-      <!-- STEP 3: SCORE POINTS -->
-      <div class="tutorial-step">
-        <h2 class="tutorial-step-label">Step 3 · Score over 10 rounds</h2>
-        <p class="tutorial-step-text">In a room, score a point per letter and a bonus for the first valid word.</p>
-        <p class="tutorial-step-note">In Solo, each valid word earns a point. Submit within 3 seconds for a bonus.</p>
-      </div>
-
-      <button id="tutorialGotItBtn" class="arcade-btn arcade-btn-primary tutorial-got-it" type="button">GOT IT</button>
     </div>
   </div>
 

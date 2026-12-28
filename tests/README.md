@@ -113,15 +113,18 @@ From the repository root, with the same local Node, Chromium and runtime
 modules as `npm test`:
 
 ```bash
-mkdir -p .cache/wb-mobile/{tmp,screens}
-CHROME_PATH=/usr/bin/chromium TMPDIR="$PWD/.cache/wb-mobile/tmp" \
-  UI_SCREENSHOT_DIR="$PWD/.cache/wb-mobile/screens" node tests/qa-mobile.js
+mkdir -p .cache/wb-mobile/round-v2/{tmp,screens}
+CHROME_PATH=/usr/bin/chromium NODE_PATH="$PWD/node_modules" \
+  TMPDIR="$PWD/.cache/wb-mobile/round-v2/tmp" \
+  UI_SCREENSHOT_DIR="$PWD/.cache/wb-mobile/round-v2/screens" node tests/qa-mobile.js
 ```
 
 The helper starts a loopback-only game server and captures two rounds each at
-2, 3 and 8 players. It checks viewport fit, answer visibility, results,
-standings, countdown and browser errors. The keyboard-sized viewport is
-emulated; the helper does not show or test a physical phone's keyboard.
+2, 4 and 8 players, plus the help tutorial. It checks native input and viewport
+fit, waiting and sent states, standings, rank changes, countdown and browser
+errors. Keep the Chromium profile path short (set `BROWSER_TMPDIR` if needed).
+The keyboard-sized viewport is emulated; the helper does not open or test a
+physical phone's keyboard.
 
 ## Server tests (`tests/server*.test.js`)
 

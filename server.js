@@ -893,6 +893,7 @@ function createGameServer(options = {}) {
         }
       }
 
+      const priorScore = p.score;
       p.score += roundPoints;
 
       return {
@@ -903,6 +904,7 @@ function createGameServer(options = {}) {
         timeTaken: sub ? sub.timeTaken : null,
         points: roundPoints,
         bonus,
+        priorScore,
         totalScore: p.score
       };
     });
@@ -927,6 +929,7 @@ function createGameServer(options = {}) {
       results,
       pair: room.currentPair,
       round: room.currentRound,
+      matchId: room.matchId,
       totalRounds: rules.totalRounds,
       pauseDeadline: room.pauseDeadline,
       pauseTime: rules.pauseTime,

@@ -47,6 +47,9 @@ test('dictionary artifacts are complete, deduplicated and preserve category sema
   assert.ok(categories.france.includes('countries'));
   assert.ok(categories.texas.includes('us_states'));
   assert.ok(categories.chicago.includes('us_cities'));
+  assert.ok(lookup.at.includes('adrift'));
+  assert.ok(categories.adrift.includes('noun_adj_verb'));
+  assert.equal(lookup.at.includes('azzzzt'), false);
   for (const word of ['azzzzzb', 'nigger', 'wetback', 'sodomise', 'sodomised']) assert.equal(seen.has(word), false);
   const matcher = new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
   for (const word of fs.readFileSync(path.join(root, 'dictionary/wordnet-wordnik-variants.txt'), 'utf8').split(/\r?\n/)) {
@@ -57,7 +60,7 @@ test('dictionary artifacts are complete, deduplicated and preserve category sema
 });
 
 test('offline build reproduces the checked-in artifacts byte for byte', (t) => {
-  const base = path.join(root, '.cache', 'wb-mobile');
+  const base = process.env.TMPDIR || path.join(root, '.cache', 'wb-mobile', 'round-v2');
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, 'dictionary-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -72,7 +75,7 @@ test('offline build reproduces the checked-in artifacts byte for byte', (t) => {
   }
 });
 
-for (const [valid, pair, nonsense, nounOnly] of [['Arab', 'ab', 'azzzzzb'], ['Colour', 'cr', 'czzzzzr'], ['international', 'il', 'izzzzzl'], ['buckminsterfullerene', 'be', 'bzzzzze'], ['absolutization', 'an', 'azzzzzn'], ['international', 'il', 'izzzzzl', true]]) {
+for (const [valid, pair, nonsense, nounOnly] of [['Arab', 'ab', 'azzzzzb'], ['Colour', 'cr', 'czzzzzr'], ['international', 'il', 'izzzzzl'], ['buckminsterfullerene', 'be', 'bzzzzze'], ['absolutization', 'an', 'azzzzzn'], ['international', 'il', 'izzzzzl', true], ['ADRIFT', 'at', 'azzzzt'], ['ADRIFT', 'at', 'azzzzt', true]]) {
 test(`real server accepts ${valid}${nounOnly ? ' with noun category selected' : ''} and rejects a matching nonsense word`, async (t) => {
   const clock = new ManualClock();
   const server = createGameServer({ now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, logger: null });
@@ -121,6 +124,105 @@ test(`real server accepts ${valid}${nounOnly ? ' with noun category selected' : 
   assert.equal(end.results.find(r => r.playerId === b.confirmed.playerId).isValid, false);
 });
 }
+
+test('production server excludes AT from the pair pool when nouns are disabled', async (t) => {
+  const enabled = ['countries', 'us_states', 'us_cities'];
+  assert.ok(lookup.at.length > 0);
+  assert.equal(lookup.at.some(word => categories[word].some(cat => enabled.includes(cat))), false);
+  const keys = Object.keys(lookup).filter(key =>
+    lookup[key].some(word => categories[word].some(cat => enabled.includes(cat))));
+  assert.ok(keys.length > 0);
+  assert.equal(keys.includes('at'), false);
+  const clock = new ManualClock();
+  const server = createGameServer({ now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, logger: null });
+  const clients = [];
+  t.after(async () => {
+    for (const client of clients) client.close();
+    await server.close();
+  });
+  const address = await server.listen(0, '127.0.0.1');
+  const url = `http://127.0.0.1:${address.port}`;
+  const a = await connectRegistered(url, 'Alice');
+  clients.push(a.client);
+  const b = await connectRegistered(url, 'Bob');
+  clients.push(b.client);
+  a.client.emit('createRoom');
+  const room = await a.client.waitFor('roomCreated');
+  b.client.emit('joinRoom', { code: room.code });
+  await b.client.waitFor('roomJoined');
+  a.client.emit('updateCategories', { noun_adj_verb: false, countries: true, us_states: true, us_cities: true });
+  await a.client.waitFor('categoriesUpdated');
+  for (const player of [a, b]) {
+    player.client.emit('readyUp');
+    await player.client.waitFor('playerLobbyReady', data => data.playerId === player.confirmed.playerId);
+  }
+  // Probe the index AT would occupy in the unfiltered catalog.
+  const draw = (Object.keys(lookup).indexOf('at') + 0.5) / Object.keys(lookup).length;
+  const originalRandom = Math.random;
+  let round;
+  try {
+    Math.random = () => draw;
+    a.client.emit('startGame');
+    round = await a.client.waitFor('roundStart');
+  } finally {
+    Math.random = originalRandom;
+  }
+  assert.equal(round.startLetter + round.endLetter, keys[Math.floor(draw * keys.length)].toUpperCase());
+  assert.notEqual(round.startLetter + round.endLetter, 'AT');
+});
+
+test('unchanged server rejects ADRIFT on an AT pair available through a fixture category', async (t) => {
+  // Keep the copied server under the project so its dependencies still resolve.
+  const scratch = process.env.TMPDIR && path.resolve(process.env.TMPDIR);
+  const base = scratch?.startsWith(root + path.sep) ? scratch : path.join(root, '.cache', 'wb-mobile', 'round-v2');
+  fs.mkdirSync(base, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(base, 'adrift-fixture-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.copyFileSync(path.join(root, 'server.js'), path.join(dir, 'server.js'));
+  fs.writeFileSync(path.join(dir, 'word_lookup.json'), JSON.stringify({ at: ['adrift', 'art'] }));
+  fs.writeFileSync(path.join(dir, 'word_categories.json'), JSON.stringify({
+    adrift: categories.adrift, art: ['countries'] // Test-only tag, not a production classification.
+  }));
+  assert.deepEqual(categories.adrift, ['noun_adj_verb']);
+  const fixtureServer = require(path.join(dir, 'server.js'));
+  const clock = new ManualClock();
+  const server = fixtureServer.createGameServer({ now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, logger: null });
+  const clients = [];
+  t.after(async () => {
+    for (const client of clients) client.close();
+    await server.close();
+  });
+  const address = await server.listen(0, '127.0.0.1');
+  const url = `http://127.0.0.1:${address.port}`;
+  const a = await connectRegistered(url, 'Alice');
+  clients.push(a.client);
+  const b = await connectRegistered(url, 'Bob');
+  clients.push(b.client);
+  a.client.emit('createRoom');
+  const room = await a.client.waitFor('roomCreated');
+  b.client.emit('joinRoom', { code: room.code });
+  await b.client.waitFor('roomJoined');
+  a.client.emit('updateCategories', { noun_adj_verb: false, countries: true, us_states: false, us_cities: false });
+  await a.client.waitFor('categoriesUpdated');
+  for (const player of [a, b]) {
+    player.client.emit('readyUp');
+    await player.client.waitFor('playerLobbyReady', data => data.playerId === player.confirmed.playerId);
+  }
+  a.client.emit('startGame');
+  const round = await a.client.waitFor('roundStart');
+  assert.equal(round.startLetter + round.endLetter, 'AT');
+  a.client.emit('submitWord', { word: 'ADRIFT', matchId: round.matchId, round: round.round });
+  assert.equal((await a.client.waitFor('error')).code, 'category_mismatch');
+  a.client.emit('submitWord', { word: 'art', matchId: round.matchId, round: round.round });
+  b.client.emit('submitWord', { word: 'azzzzt', matchId: round.matchId, round: round.round });
+  const end = await a.client.waitFor('roundEnd');
+  const { word, isValid, points, bonus, priorScore, totalScore } =
+    end.results.find(r => r.playerId === a.confirmed.playerId);
+  assert.deepEqual({ word, isValid, points, bonus, priorScore, totalScore }, {
+    word: 'art', isValid: true, points: 4, bonus: 1, priorScore: 0, totalScore: 4
+  });
+  assert.equal(end.results.find(r => r.playerId === b.confirmed.playerId).isValid, false);
+});
 
 test('server applies category filtering to the curated demonym', async (t) => {
   const clock = new ManualClock();
